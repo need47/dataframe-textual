@@ -5621,15 +5621,17 @@ class DataFrameTable(DataTable):
         )
 
     @with_full_df
-    def cmd_collect_rows(self, col_name: str | None = None, term: Any | list[Any] = None) -> None:
+    def cmd_collect_rows(
+        self, col_name: str | None = None, term: Any | list[Any] = None, all_cols: bool = False
+    ) -> None:
         """Collect rows/columns to a new tab.
 
         If there are selected rows/columns, use those.
         Otherwise, use the current cell value as the search term to determine which rows to collect.
         """
-        if self.selected_rows:
+        if self.selected_rows and term is None:
             filter_expr = pl.col(RID).is_in(self.selected_rows)
-        elif self.selected_columns:
+        elif self.selected_columns and term is None:
             filter_expr = pl.lit(True)  # No row filter, just select columns later
         else:  # Search cursor value in current column
             col_name = self.cursor_col_name if col_name is None else col_name
@@ -5652,7 +5654,7 @@ class DataFrameTable(DataTable):
         lf_filtered = self.df.lazy().filter(filter_expr)
 
         # Apply selected columns in selection order and keep the internal row ID.
-        if self.selected_columns:
+        if self.selected_columns and not all_cols:
             selected = [col for col in self.selected_columns if col in self.df.columns]
             if RID in self.df.columns and RID not in selected:
                 selected.append(RID)

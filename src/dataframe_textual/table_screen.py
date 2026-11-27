@@ -440,7 +440,7 @@ class TableScreen(TableModalScreen):
 
         # Action collect
         if action == "collect":
-            self.dftable.cmd_collect_rows(col_name=col_name, term=values)
+            self.dftable.cmd_collect_rows(col_name=col_name, term=values, all_cols=True)
 
         # Action filter
         else:
@@ -995,6 +995,7 @@ class FrequencyScreen(TableScreen):
                     continue  # Skip the last `Total` row
                 values.append({col: self.df[col][ridx] for col in self.col_names})
 
+            self.app.log(f"Selected values: {values}")
             return values or None
 
         col_name = self.col_names[0]
@@ -1074,7 +1075,7 @@ class FrequencyScreen(TableScreen):
             self.app.pop_screen()
 
         if action == "collect":
-            self.dftable.cmd_collect_rows(col_name=col_name, term=expr)
+            self.dftable.cmd_collect_rows(col_name=col_name, term=expr, all_cols=True)
         else:
             self.dftable.cmd_filter_rows(
                 {
