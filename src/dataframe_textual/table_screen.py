@@ -544,7 +544,7 @@ class RowDetailScreen(TableScreen):
         dtype = self.dftable.df.dtypes[cidx]
         cell_value = self.dftable.df.item(ridx, cidx)
 
-        if dtype == pl.String:
+        if dtype == pl.String and cell_value:
             # String contains the delimiter '|' (indicating a potential list of values)
             if "|" in cell_value:
                 self.app.push_screen(CellDetailScreen(col_name, dtype, cell_value))
