@@ -340,17 +340,17 @@ class DataFrameViewer(App):
         if table is None:
             return
 
-        row_count, column_count = 0, 0
+        n_rows, n_cols = 0, 0
         if table.df is not None:
-            row_count = len(table.df)
-            column_count = len(table.df.columns) - 1  # Exclude the hidden RID column
+            n_rows = len(table.df)
+            n_cols = len(table.df.columns) - 1  # Exclude the hidden RID column
         else:
-            row_count = table.loaded_rows
-            column_count = len(table.lf.collect_schema().names())
+            n_rows = table.loaded_rows
+            n_cols = table.lf.collect_schema().len()
 
         filename = Path(table.filename).name if table else "No file"
         view_or_main = "View" if table.in_view else "Main"
-        context = f"{filename} | {view_or_main} | {row_count:,} rows x {column_count:,} cols"
+        context = f"{filename} | {view_or_main} | {n_rows:,} rows x {n_cols:,} cols"
 
         self.status_bar.set_context(context)
 

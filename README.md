@@ -142,6 +142,7 @@ options:
                         Values to interpret as null values when reading CSV/TSV
   --encoding {utf8,utf8-lossy}
                         Specify the encoding of the input files (only applicable to delimited files). Defaults to utf8
+  --shape               Display the shape (n_rows x n_cols) of input file
   --theme [THEME]       Set the theme for the application. If used without value, show available themes
   --all-in-one, --one   Read all files (must be of same format and same structure) into one single table
   --expr EXPR           Specify a Polars expression to filter data (e.g., $age > 30)

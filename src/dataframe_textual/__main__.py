@@ -160,6 +160,7 @@ def cli() -> argparse.Namespace:
         choices=["utf8", "utf8-lossy"],
         help="Specify the encoding of the input files (only applicable to delimited files). Defaults to utf8",
     )
+    parser.add_argument("--shape", action="store_true", help="Display the shape (n_rows x n_cols) of input file")
     parser.add_argument(
         "--theme",
         nargs="?",
@@ -250,12 +251,22 @@ def main() -> None:
         encoding=args.encoding,
     )
 
-    # List available fields and exit
+    # Display the shape of the first source and exit
+    if args.shape:
+        for source in sources:
+            n_rows = source.lf.select(pl.len()).collect().item()
+            n_cols = source.lf.collect_schema().len()
+            print(f"{n_rows:,} rows x {n_cols:,} cols")
+            break
+
+        return
+
+    # List available fields of the first source and exit
     if args.fields == "list":
         for source in sources:
             for idx, field in enumerate(source.lf.collect_schema().names()):
                 print(idx + 1, field, sep="\t")
-            break  # Only list fields for the first source
+            break
 
         return
 
