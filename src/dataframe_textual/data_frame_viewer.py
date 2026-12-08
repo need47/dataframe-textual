@@ -17,13 +17,15 @@ from dataframe_textual.theme_screen import ThemeScreen
 from .commands import Scope
 from .common import (
     MODIFIER_KEYS,
+    OUTPUT_FORMATS,
     RID,
     SUPPORTED_FORMATS,
     THOUSAND_SEPARATOR,
     Source,
     get_next_item,
-    guess_file_format,
+    guess_output_format,
     load_file,
+    split_zip_path,
     validate_expr,
 )
 from .console_panel import ConsolePanel
@@ -846,7 +848,7 @@ class DataFrameViewer(App):
         return tabname
 
     def do_open_file(self, filename: str | Path | None) -> None:
-        """Open a file.
+        """Open a file or directory listing.
 
         Loads the specified file and creates one or more tabs for it. For Excel files,
         creates one tab per sheet. For other formats, creates a single tab.
@@ -860,11 +862,11 @@ class DataFrameViewer(App):
         filepath = Path(filename)
         filename = str(filepath)
 
-        if filepath.exists():
+        if filepath.exists() or split_zip_path(filepath):
             try:
                 n_tab = 0
                 for source in load_file(filename, prefix_sheet=True):
-                    self.add_tab(source.lf, filename, source.tabname, after=self.tabbed.active_pane)
+                    self.add_tab(source.lf, source.filename, source.tabname, after=self.tabbed.active_pane)
                     n_tab += 1
                 self.notify(f"Added [$success]{n_tab}[/] tab(s) for [$accent]{filename}[/]", title="Open File")
             except Exception as e:
@@ -1278,9 +1280,9 @@ class DataFrameViewer(App):
             return
 
         filename = str(Path(filepath))
-        if not (fmt := guess_file_format(filename)):
+        if not (fmt := guess_output_format(filename)):
             self.notify(
-                f"Unsupported file format [$warning]{fmt}[/] for [$accent]{filename}[/]. Supported formats are: {', '.join(SUPPORTED_FORMATS)}",
+                f"Unsupported file format [$warning]{fmt}[/] for [$accent]{filename}[/]. Supported formats are: {', '.join(OUTPUT_FORMATS)}",
                 title="Save File",
                 severity="warning",
             )

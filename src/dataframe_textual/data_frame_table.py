@@ -43,6 +43,7 @@ from .common import (
     BAR_COLUMN_WIDTH,
     COLUMN_WIDTH_CAP,
     CURSOR_TYPES,
+    DIRECTORY_SCHEMA,
     HIGHLIGHT_COLOR,
     MODIFIER_KEYS,
     NULL,
@@ -55,10 +56,13 @@ from .common import (
     add_rid_column,
     format_row,
     get_next_item,
+    guess_file_format,
     parse_placeholders,
     round_to_nearest_hundreds,
+    split_zip_path,
     tentative_expr,
     validate_expr,
+    zip_member_path,
 )
 from .loading_screen import BusyScreen, LoadingScreen
 from .plot_screen import (
@@ -297,12 +301,15 @@ class DataFrameTable(DataTable):
         - If a DataFrame is provided, set up the table immediately.
         - If a LazyFrame is provided, set up the table with the first batch of rows
           while the remaining rows continue to load in the background.
+        - If the LazyFrame has no batches, display an empty table with its schema.
         """
         # If we already have a loaded DataFrame, use it directly
         if self.df is not None:
             self.dataframe = add_rid_column(self.df)
             self.df = self.dataframe
             self.df_done = True
+            if self.is_zip_listing or self.is_directory_listing:
+                self.cursor_type = "row"
             self.setup_table()
             return
 
@@ -317,14 +324,18 @@ class DataFrameTable(DataTable):
             self.log(f"Error loading initial batch: {e}")
             return self.app.exit(return_code=1, result=str(e))
         except StopIteration:
-            self.log("The provided LazyFrame has no data to load")
-            return self.app.exit(return_code=1, result="The provided LazyFrame has no data to load")
+            self.dataframe = add_rid_column(pl.DataFrame(schema=self.lf.collect_schema()))
+            self.df = self.dataframe
+            self.df_done = True
 
         # Populate the table with the initial batch of data
+        if self.is_zip_listing or self.is_directory_listing:
+            self.cursor_type = "row"
         self.setup_table()
 
         # Continue loading the rest of the dataframe in the background
-        self.load_remaining_batches(batch_gen)
+        if not self.df_done:
+            self.load_remaining_batches(batch_gen)
 
     @work(thread=True)
     def load_remaining_batches(self, batch_gen) -> None:
@@ -387,7 +398,7 @@ class DataFrameTable(DataTable):
 
             if self.loaded_rows < self.BATCH_SIZE:
                 # Row insertion mutates the DataTable widget; run it on the app thread.
-                self.app.call_from_thread(self.load_rows_range, self.loaded_rows, self.BATCH_SIZE)
+                self.app.call_from_thread(self.setup_table)
 
         # fully loaded the dataframe
         self.df_done = True
@@ -675,6 +686,23 @@ class DataFrameTable(DataTable):
     def in_view(self) -> bool:
         """Whether the table is currently in view mode."""
         return self.dfull is not None
+
+    @property
+    def is_zip_listing(self) -> bool:
+        """Whether this table shows the member listing of a ZIP archive."""
+        return (
+            self.df is not None
+            and (
+                guess_file_format(self.filename) == "zip"
+                or (split_zip_path(self.filename) is not None and {"size", "modtime"} <= set(self.df.columns))
+            )
+            and {"directory", "filename", "ext"} <= set(self.df.columns)
+        )
+
+    @property
+    def is_directory_listing(self) -> bool:
+        """Whether this table lists a filesystem directory."""
+        return self.df is not None and Path(self.filename).is_dir() and DIRECTORY_SCHEMA.keys() <= set(self.df.columns)
 
     @property
     def visible_columns(self) -> dict[str, pl.DataType]:
@@ -2218,11 +2246,37 @@ class DataFrameTable(DataTable):
         self.notify(f"Cursor type is now [$success]{next_type}[/]", title="Cycle Cursor Type")
 
     def cmd_view_row_detail(self) -> None:
-        """Open a modal screen to view the selected row's details."""
+        """Open a modal screen to view the selected row's details.
+
+        In a directory or ZIP listing, open the member in a new tab instead.
+        """
         ridx = self.cursor_ridx
+
+        if self.is_zip_listing or self.is_directory_listing:
+            self.open_listing_member(ridx)
+            return
 
         # Push the modal screen
         self.app.push_screen(RowDetailScreen(self, ridx))
+
+    def open_listing_member(self, ridx: int | None) -> None:
+        """Open the directory or ZIP member at the given row as a new tab.
+
+        Regular files are loaded with their format guessed from the extension (default TSV);
+        Directories and nested ZIP archives open as navigable listings.
+
+        Args:
+            ridx: Row index (0-based) of the member in the listing.
+        """
+        if ridx is None:
+            return
+
+        row = self.df.row(ridx, named=True)
+        if self.is_directory_listing:
+            member = str(Path(self.filename) / row["directory"] / row["filename"])
+        else:
+            member = zip_member_path(self.filename, row["directory"], row["filename"])
+        self.app.do_open_file(member)
 
     def cmd_view_cell_detail(self) -> None:
         """Open a modal screen to view the selected cell's details."""

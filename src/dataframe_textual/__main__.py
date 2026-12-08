@@ -9,10 +9,12 @@ from textual.theme import BUILTIN_THEMES
 
 from . import __version__
 from .common import (
+    OUTPUT_FORMATS,
     SUPPORTED_FORMATS,
-    guess_file_format,
+    guess_output_format,
     handle_compute_error,
     load_dataframe,
+    split_zip_path,
     tentative_expr,
     validate_expr,
     write_file,
@@ -63,9 +65,11 @@ def cli() -> argparse.Namespace:
         "  %(prog)s data.csv\n"
         "  %(prog)s file1.csv.gz file2.tsv file3.csv\n"
         "  %(prog)s data.xlsx (opens each sheet in separate tab)\n"
+        "  %(prog)s data/ (lists immediate directory members)\n"
+        "  %(prog)s data.zip (lists immediate ZIP members)\n"
         "  cat data.txt | %(prog)s -d ';'\n",
     )
-    parser.add_argument("files", nargs="*", help="Files to view (or read from stdin)")
+    parser.add_argument("files", nargs="*", help="Files or directories to view (or read from stdin)")
     parser.add_argument(
         "-V",
         "--version",
@@ -211,9 +215,13 @@ def cli() -> argparse.Namespace:
             continue  # stdin will be handled separately
 
         filepath = Path(filename)
-        if not filepath.exists():
+        if split_zip_path(filepath):
+            continue  # member inside a ZIP archive
+        elif not filepath.exists():
             print(f"File not found: `{filename}`", file=sys.stderr)
             sys.exit(1)
+        elif filepath.is_dir():
+            continue
         elif not filepath.is_file():
             print(f"Not a file: `{filename}`", file=sys.stderr)
             sys.exit(1)
@@ -326,9 +334,9 @@ def validate_args(args: argparse.Namespace) -> None:
         print("Cannot specify both delimiter and format.", file=sys.stderr)
         sys.exit(1)
 
-    if args.output and not guess_file_format(args.output):
+    if args.output and not guess_output_format(args.output):
         print(
-            f"Unsupported output file format for `{args.output}`. Supported formats: {', '.join(SUPPORTED_FORMATS)}",
+            f"Unsupported output file format for `{args.output}`. Supported formats: {', '.join(OUTPUT_FORMATS)}",
             file=sys.stderr,
         )
         sys.exit(1)

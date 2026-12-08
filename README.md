@@ -156,9 +156,18 @@ options:
 # Open a file
 dv data.csv
 
+# List a directory
+dv data/
+
 # Compressed files are supported
 dv data.csv.gz
 dv data.csv.zst
+
+# List a ZIP archive
+dv archive.zip
+
+# Open a member inside a ZIP archive
+dv archive.zip/data/file.csv
 
 # Read from stdin (default to TSV)
 cat data.tsv | dv
@@ -544,7 +553,7 @@ Columns are automatically styled based on their data types (auto-inferred):
 | float     | Yellow     | right     |
 | string    | Green      | left      |
 | boolean   | Blue       | centered  |
-| temporal  | Magenta    | centered  |
+| temporal  | Magenta    | left      |
 
 These controls change how the table is shown without changing the underlying data.
 
@@ -1109,6 +1118,37 @@ Plot commands open a plot modal. Most plots require numeric data columns; confus
 - Bar plot: `s` toggles grouped/stacked bars, and `c` cycles data labels through none, counts, percentages, and counts plus percentages. Percentages are calculated within each series.
 - Histogram: `#` sets the bin count (default `10`), and `n` toggles normalization of bin counts to proportions.
 - Confusion matrix: `n` toggles between raw counts (default) and normalized percentages.
+
+### 24. Directory & ZIP Browsing
+
+List a filesystem directory or ZIP archive:
+
+```bash
+dv .
+dv /path/to/data/
+dv archive.zip
+```
+
+Each listing shows **only immediate members**, not the entire directory tree. Directories appear first, followed by files; names within each group are sorted alphabetically, ignoring case. Hidden filesystem entries are included.
+
+**Metadata columns:**
+
+| Column            | Filesystem directory or folder inside a ZIP                                       | ZIP archive                                    |
+| ----------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `directory`       | Parent path relative to the opened folder (`.` for immediate members)             | Parent path relative to the archive root (`.`) |
+| `filename`        | Member name                                                                       | Member name                                    |
+| `ext`             | File extension without the dot, `/` for folders, or empty for extensionless files | Same                                           |
+| `size`            | Size in bytes reported by the filesystem or ZIP entry                             | Uncompressed size in bytes                     |
+| `compressed_size` | Not included                                                                      | Compressed size in bytes                       |
+| `modtime`         | Modification timestamp                                                            | Not included; see `date_time`                  |
+| `date_time`       | Not included; see `modtime`                                                       | Modification timestamp stored in the ZIP       |
+
+**Navigation:**
+
+- Listings use a **row cursor** by default. Move to a member and press **Enter** to open it in a new tab.
+- Folders open another immediate-member listing, so you can explore one level at a time.
+- ZIP members that are themselves ZIP archives open as navigable listings too.
+- Regular files open as data tables, with their format inferred from the extension and TSV used as the default. Loading failures appear in the status bar.
 
 ## Handling Loading Errors
 

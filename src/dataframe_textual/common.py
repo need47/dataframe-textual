@@ -5,11 +5,13 @@ import json
 import os
 import re
 import sys
+import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass
-from io import StringIO
+from datetime import datetime
+from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import polars as pl
 import xlsxwriter
@@ -28,6 +30,21 @@ SUPPORTED_FORMATS = {
     "jsonl": None,
     "json": None,
     "vortex": None,
+    "zip": None,
+}
+
+# Formats that can be opened (as a listing) but not written to
+READ_ONLY_FORMATS = {"zip"}
+
+# Formats that can be written to
+OUTPUT_FORMATS = [fmt for fmt in SUPPORTED_FORMATS if fmt not in READ_ONLY_FORMATS]
+
+DIRECTORY_SCHEMA = {
+    "directory": pl.String,
+    "filename": pl.String,
+    "ext": pl.String,
+    "size": pl.UInt64,
+    "modtime": pl.Datetime("us"),
 }
 
 # Boolean string mappings
@@ -149,7 +166,7 @@ DtypeClass_STR = DtypeClass(gtype="string", style="green", justify="left", itype
 DtypeClass_INT = DtypeClass(gtype="integer", style="cyan", justify="right", itype="integer", convert=int)
 DtypeClass_FLOAT = DtypeClass(gtype="float", style="yellow", justify="right", itype="number", convert=float)
 DtypeClass_BOOL = DtypeClass(gtype="boolean", style="blue", justify="center", itype="text", convert=lambda x: BOOLS.get(x.lower()))
-DtypeClass_TEMPORAL = DtypeClass(gtype="temporal", style="magenta", justify="center", itype="text", convert=str)
+DtypeClass_TEMPORAL = DtypeClass(gtype="temporal", style="magenta", justify="left", itype="text", convert=str)
 # fmt: on
 
 DTYPE_TO_CLASS = {
@@ -247,6 +264,10 @@ class Source:
     lf: pl.LazyFrame
     filename: str
     tabname: str
+
+
+class LoadError(Exception):
+    """Raised when a file cannot be loaded into a DataFrame."""
 
 
 def DtypeConfig(dtype: pl.DataType) -> DtypeClass:
@@ -710,18 +731,27 @@ def round_to_nearest_hundreds(num: int, N: int = 100) -> tuple[int, int]:
 
 
 @contextmanager
-def zopen(source: str | Path | StringIO):
+def zopen(source: str | Path | StringIO | BytesIO):
     """Context manager to open files, including gzip compressed files.
 
     Args:
-        source: The file path, Path object, or StringIO to open.
+        source: The file path, Path object, StringIO, or BytesIO to open.
 
     Yields:
-        A file-like object for the opened source.
+        A text file-like object for the opened source.
     """
     # Handle StringIO from stdin directly
     if isinstance(source, StringIO):
         yield source
+
+    # In-memory bytes (e.g., a member read from a ZIP archive)
+    elif isinstance(source, BytesIO):
+        wrapper = TextIOWrapper(source)
+        try:
+            yield wrapper
+        finally:
+            # Detach so closing the wrapper does not close the underlying buffer
+            wrapper.detach()
 
     # file-like object
     else:
@@ -737,7 +767,7 @@ def zopen(source: str | Path | StringIO):
 
 
 def scan_ndjson(
-    source: str | Path | StringIO,
+    source: str | Path | StringIO | BytesIO,
     n_rows: int | None = None,
     infer_schema_length: int | None = 100,
     ignore_errors: bool = False,
@@ -801,6 +831,190 @@ def scan_vortex(source: str | list[str], n_rows: int | None = None) -> pl.LazyFr
         lf = lf.head(n_rows)
 
     return lf
+
+
+def _sort_listing(frame: pl.LazyFrame) -> pl.LazyFrame:
+    return frame.sort(pl.col("ext") != "/", pl.col("filename").str.to_lowercase(), "filename")
+
+
+def _zip_children(zf: zipfile.ZipFile, directory: str = "") -> dict[str, zipfile.ZipInfo | None]:
+    prefix = directory.rstrip("/") + "/" if directory else ""
+    children: dict[str, zipfile.ZipInfo | None] = {}
+    found = not prefix
+    for info in zf.infolist():
+        if not info.filename.startswith(prefix):
+            continue
+        found = True
+        relative = info.filename[len(prefix) :]
+        if not relative:
+            continue
+        name, separator, remainder = relative.partition("/")
+        child = name + separator
+        if not remainder or child not in children:
+            children[child] = None if remainder else info
+    if not found:
+        raise KeyError(directory)
+    return children
+
+
+def scan_zip(source: str | Path | IO[bytes]) -> pl.LazyFrame:
+    """Scan a ZIP archive into a Polars LazyFrame listing its immediate children.
+
+    Shows one row per top-level file or directory with its directory,
+    filename, extension (``/`` for directories), uncompressed/compressed sizes,
+    and modification timestamp. Implicit directories have null sizes and timestamps.
+
+    Args:
+        source: Path to the ZIP archive, or a binary file-like object containing one.
+
+    Returns:
+        A Polars LazyFrame with columns ``directory``, ``filename``, ``ext``,
+        ``size``, ``compressed_size`` and ``date_time``.
+
+    Raises:
+        zipfile.BadZipFile: If the file is not a valid ZIP archive.
+    """
+    rows: list[dict[str, Any]] = []
+    with zipfile.ZipFile(source) as zf:
+        for name, info in _zip_children(zf).items():
+            path = Path(name)
+            rows.append(
+                {
+                    "directory": ".",
+                    "filename": path.name,
+                    "ext": "/" if name.endswith("/") else path.suffix.removeprefix("."),
+                    "size": None if info is None else info.file_size,
+                    "compressed_size": None if info is None else info.compress_size,
+                    "date_time": None if info is None else datetime(*info.date_time),
+                }
+            )
+
+    schema = {
+        "directory": pl.String,
+        "filename": pl.String,
+        "ext": pl.String,
+        "size": pl.UInt64,
+        "compressed_size": pl.UInt64,
+        "date_time": pl.Datetime("us"),
+    }
+    return _sort_listing(pl.DataFrame(rows, schema=schema, orient="row").lazy())
+
+
+def zip_member_path(archive: str | Path, directory: str, filename: str) -> str:
+    """Build the virtual path used to address a member inside a ZIP archive.
+
+    Args:
+        archive: Path of the ZIP archive (may itself be a virtual path for nested archives).
+        directory: The ``directory`` value from the zip listing (``.`` for the archive root).
+        filename: The ``filename`` value from the zip listing.
+
+    Returns:
+        A path of the form ``archive.zip/dir/filename``.
+    """
+    member = filename if directory in ("", ".") else f"{directory}/{filename}"
+    return f"{archive}/{member}"
+
+
+def scan_directory(source: str | Path) -> pl.LazyFrame:
+    """List a filesystem directory's immediate children, including hidden entries.
+
+    Paths in the directory column are relative to the opened directory.
+    """
+    rows = []
+    for path in Path(source).iterdir():
+        info = path.stat()
+        rows.append(
+            {
+                "directory": ".",
+                "filename": path.name,
+                "ext": "/" if path.is_dir() else path.suffix.removeprefix("."),
+                "size": info.st_size,
+                "modtime": datetime.fromtimestamp(info.st_mtime),
+            }
+        )
+    return _sort_listing(pl.DataFrame(rows, schema=DIRECTORY_SCHEMA).lazy())
+
+
+def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.LazyFrame:
+    """List the immediate children of a directory inside a ZIP archive.
+
+    Nested ZIP paths are supported. Implicit subdirectories are included even
+    when the archive has no explicit directory entry; their size and modtime
+    are null because those values are not stored in the archive.
+
+    Args:
+        archive: Archive path or binary stream.
+        directory: Directory path relative to the archive root.
+
+    Raises:
+        KeyError: If the directory does not exist.
+    """
+    with zipfile.ZipFile(archive) as zf:
+        parts = directory.rstrip("/").split("/")
+        names = set(zf.namelist())
+        for idx in range(1, len(parts)):
+            inner = "/".join(parts[:idx])
+            if inner.lower().endswith(".zip") and inner in names:
+                return scan_zip_directory(BytesIO(zf.read(inner)), "/".join(parts[idx:]))
+
+        rows = [
+            {
+                "directory": ".",
+                "filename": Path(name).name,
+                "ext": "/" if name.endswith("/") else Path(name).suffix.removeprefix("."),
+                "size": None if info is None else info.file_size,
+                "modtime": None if info is None else datetime(*info.date_time),
+            }
+            for name, info in _zip_children(zf, directory).items()
+        ]
+
+    return _sort_listing(pl.DataFrame(rows, schema=DIRECTORY_SCHEMA).lazy())
+
+
+def split_zip_path(path: str | Path) -> tuple[Path, str] | None:
+    """Split a virtual ``archive.zip/member`` path into the archive and member parts.
+
+    The archive is the first path prefix that is an existing ``.zip`` file. The
+    member may itself contain nested ``.zip`` segments (see `read_zip_member`).
+
+    Args:
+        path: The virtual path to split.
+
+    Returns:
+        A tuple of (archive path, member name), or None if `path` does not address a ZIP member.
+    """
+    parts = Path(path).parts
+    for idx in range(1, len(parts)):
+        archive = Path(*parts[:idx])
+        if archive.suffix.lower() == ".zip" and archive.is_file():
+            return archive, "/".join(parts[idx:])
+    return None
+
+
+def read_zip_member(archive: str | Path | IO[bytes], member: str) -> BytesIO:
+    """Read a member of a ZIP archive into memory, descending into nested archives.
+
+    Args:
+        archive: Path of the ZIP archive or a binary file-like object containing one.
+        member: Member name, e.g. ``dir/file.csv`` or ``inner.zip/file.csv`` for nested archives.
+
+    Returns:
+        The member's bytes wrapped in a BytesIO.
+
+    Raises:
+        KeyError: If the member does not exist in the archive.
+        zipfile.BadZipFile: If the archive (or a nested archive) is not a valid ZIP file.
+    """
+    with zipfile.ZipFile(archive) as zf:
+        names = set(zf.namelist())
+        parts = member.split("/")
+        for idx in range(1, len(parts)):
+            inner = "/".join(parts[:idx])
+            if inner.lower().endswith(".zip") and inner in names:
+                return read_zip_member(BytesIO(zf.read(inner)), "/".join(parts[idx:]))
+        if member in names and zf.getinfo(member).is_dir():
+            raise IsADirectoryError(member)
+        return BytesIO(zf.read(member))
 
 
 def guess_file_format(filename: str | Path) -> str | None:
@@ -893,26 +1107,30 @@ def load_dataframe(
             source = filename
 
         # Load the file
-        ds = load_file(
-            source,
-            first_sheet=first_sheet,
-            prefix_sheet=prefix_sheet,
-            delimiter=delimiter,
-            format=format,
-            header=header,
-            infer_schema=infer_schema,
-            infer_schema_length=infer_schema_length,
-            comment_prefix=comment_prefix,
-            quote_char=quote_char,
-            skip_lines=skip_lines,
-            skip_rows_after_header=skip_rows_after_header,
-            null_values=null_values,
-            ignore_errors=ignore_errors,
-            truncate_ragged_lines=truncate_ragged_lines,
-            n_rows=n_rows,
-            use_columns=use_columns,
-            encoding=encoding,
-        )
+        try:
+            ds = load_file(
+                source,
+                first_sheet=first_sheet,
+                prefix_sheet=prefix_sheet,
+                delimiter=delimiter,
+                format=format,
+                header=header,
+                infer_schema=infer_schema,
+                infer_schema_length=infer_schema_length,
+                comment_prefix=comment_prefix,
+                quote_char=quote_char,
+                skip_lines=skip_lines,
+                skip_rows_after_header=skip_rows_after_header,
+                null_values=null_values,
+                ignore_errors=ignore_errors,
+                truncate_ragged_lines=truncate_ragged_lines,
+                n_rows=n_rows,
+                use_columns=use_columns,
+                encoding=encoding,
+            )
+        except LoadError as e:
+            print(e, file=sys.stderr)
+            sys.exit(1)
 
         if all_in_one:
             # For all-in-one, add a column to keep track of the source filename for each row
@@ -947,17 +1165,23 @@ def load_file(
     use_columns: list[str] | None = None,
     encoding: str = "utf8",
 ) -> list[Source]:
-    """Load a single file.
+    """Load a single file or a directory's immediate members.
 
     For Excel files, when `first_sheet` is True, returns only the first sheet. Otherwise, returns one entry per sheet.
     For other files or multiple files, returns one entry per file.
+
+    A ZIP archive is loaded as a listing of its members (see `scan_zip`). A member of a ZIP
+    archive can be loaded by addressing it with a virtual path such as ``archive.zip/dir/file.csv``
+    (see `split_zip_path`); its format is guessed from the member's extension, defaulting to TSV.
+    A directory member opens a listing of its immediate children with paths relative to that directory.
+    Filesystem directories use the same metadata schema as ZIP directories.
 
     If a ComputeError occurs during schema inference for a column, attempts to recover
     by treating that column as a string and retrying the load. This process repeats until
     all columns are successfully loaded or no further recovery is possible.
 
     Args:
-        source: Path to file to load or a StringIO object.
+        source: Path to file to load, a virtual path to a ZIP member, or a StringIO object.
         first_sheet: If True, only load first sheet for Excel files. Defaults to False.
         prefix_sheet: If True, prefix filename to sheet name as the tab name for Excel files. Defaults to False.
         delimiter: Optional delimiter specifier for input files (e.g., ';' for SSV). Defaults to None (infer from file extension).
@@ -978,6 +1202,10 @@ def load_file(
 
     Returns:
         List of `Source` objects.
+
+    Raises:
+        LoadError: If the file cannot be read or its columns cannot be resolved.
+        ValueError: If the file format is not supported.
     """
     data: list[Source] = []
 
@@ -987,6 +1215,27 @@ def load_file(
 
     filename = (f"stdin.{fmt}" if fmt else "stdin") if isinstance(source, StringIO) else source
     filepath = Path(filename)
+
+    # A member inside a ZIP archive is read fully into memory
+    in_zip = False
+    directory_lf: pl.LazyFrame | None = None
+    if isinstance(source, (str, Path)) and filepath.is_dir():
+        try:
+            directory_lf = scan_directory(filepath)
+        except OSError as e:
+            raise LoadError(f"Error reading directory `{filename}`: {e}") from e
+    elif isinstance(source, (str, Path)) and not filepath.exists() and (zip_path := split_zip_path(source)):
+        archive, member = zip_path
+        try:
+            try:
+                source = read_zip_member(archive, member)
+            except (KeyError, IsADirectoryError):
+                directory_lf = scan_zip_directory(archive, member)
+        except KeyError as e:
+            raise LoadError(f"Member `{member}` not found in ZIP file `{archive}`") from e
+        except (zipfile.BadZipFile, OSError) as e:
+            raise LoadError(f"Error reading ZIP file `{archive}`: {e}") from e
+        in_zip = True
 
     # check header
     if header is False:
@@ -1000,7 +1249,10 @@ def load_file(
         new_columns = None
 
     # Load based on file format
-    if delimiter:
+    if directory_lf is not None:
+        lf = directory_lf if n_rows is None else directory_lf.head(n_rows)
+        data.append(Source(lf, filename, filepath.name or filepath.resolve().name or str(filepath)))
+    elif delimiter:
         lf = pl.scan_csv(
             source,
             separator=delimiter,
@@ -1025,8 +1277,7 @@ def load_file(
             try:
                 df = pl.read_excel(source, has_header=has_header)
             except Exception as e:
-                print(f"Error reading Excel file `{filename}`: {e}", file=sys.stderr)
-                sys.exit(1)
+                raise LoadError(f"Error reading Excel file `{filename}`: {e}") from e
             if n_rows is not None:
                 df = df.head(n_rows)
             data.append(Source(df.lazy(), filename, filepath.stem))
@@ -1035,8 +1286,7 @@ def load_file(
             try:
                 sheets = pl.read_excel(source, sheet_id=0, has_header=has_header)
             except Exception as e:
-                print(f"Error reading Excel file `{filename}`: {e}", file=sys.stderr)
-                sys.exit(1)
+                raise LoadError(f"Error reading Excel file `{filename}`: {e}") from e
             for sheet_name, df in sheets.items():
                 if n_rows is not None:
                     df = df.head(n_rows)
@@ -1052,13 +1302,22 @@ def load_file(
         try:
             df = pl.read_json(source)
         except Exception as e:
-            print(f"Error reading JSON file `{filename}`: {e}", file=sys.stderr)
-            sys.exit(1)
+            raise LoadError(f"Error reading JSON file `{filename}`: {e}") from e
         if n_rows is not None:
             df = df.head(n_rows)
         data.append(Source(df.lazy(), filename, filepath.stem))
     elif fmt == "vortex":
+        if in_zip:
+            raise LoadError(f"Vortex files inside a ZIP archive are not supported: `{filename}`")
         lf = scan_vortex(source, n_rows=n_rows)
+        data.append(Source(lf, filename, filepath.stem))
+    elif fmt == "zip":
+        try:
+            lf = scan_zip(source)
+        except (zipfile.BadZipFile, OSError) as e:
+            raise LoadError(f"Error reading ZIP file `{filename}`: {e}") from e
+        if n_rows is not None:
+            lf = lf.head(n_rows)
         data.append(Source(lf, filename, filepath.stem))
     else:
         raise ValueError(f"Unsupported file format: {fmt}. Supported formats are: {', '.join(SUPPORTED_FORMATS)}")
@@ -1067,31 +1326,51 @@ def load_file(
     try:
         ds = []
         for src in data:
-            all_columns = [c for c in src.lf.collect_schema().names()]
+            lf = src.lf
+            if in_zip:
+                # The member is already in memory; materialize it so that parse errors surface here
+                lf = lf.collect().lazy()
+
+            all_columns = [c for c in lf.collect_schema().names()]
 
             if use_columns:
                 try:
                     ok_columns = get_columns(all_columns, use_columns)
                 except ValueError as ve:
-                    print(ve, file=sys.stderr)
-                    sys.exit(1)
+                    raise LoadError(str(ve)) from ve
 
-                ds.append(Source(src.lf.select(ok_columns), src.filename, src.tabname))
+                ds.append(Source(lf.select(ok_columns), src.filename, src.tabname))
             else:
-                ds.append(Source(src.lf, src.filename, src.tabname))
+                ds.append(Source(lf, src.filename, src.tabname))
 
         data = ds
+    except LoadError:
+        raise
     except Exception as e:
-        print(f"Error loading file `{filename}`: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise LoadError(f"Error loading file `{filename}`: {e}") from e
 
     return data
 
 
+def guess_output_format(filename: str | Path) -> str | None:
+    """Guess a writable file format based on the filename extension.
+
+    Like `guess_file_format`, but returns None for read-only formats (e.g., zip).
+
+    Args:
+        filename: The name of the output file to guess the format for.
+
+    Returns:
+        The guessed writable file format, or None if unsupported or read-only.
+    """
+    fmt = guess_file_format(filename)
+    return None if fmt in READ_ONLY_FORMATS else fmt
+
+
 def write_file(sources: list[Source], filename: str) -> None:
-    if not (fmt := guess_file_format(filename)):
+    if not (fmt := guess_output_format(filename)):
         print(
-            f"Unsupported output file format `{fmt}` for `{filename}`. Supported formats: {', '.join(SUPPORTED_FORMATS)}",
+            f"Unsupported output file format `{fmt}` for `{filename}`. Supported formats: {', '.join(OUTPUT_FORMATS)}",
             file=sys.stderr,
         )
         sys.exit(1)

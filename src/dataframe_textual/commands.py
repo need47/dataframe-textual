@@ -211,7 +211,7 @@ _reg("scroll-bottom", "Scroll to last row",         Scope.MAIN_TABLE, Category.N
 # Undo/Redo/Reset (MainTable scope)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_reg("undo",  "Undo last action",       Scope.MAIN_TABLE, Category.UNDO_REDO, "↩️").bind("U").bind("u")
+_reg("undo",  "Undo last action",        Scope.MAIN_TABLE, Category.UNDO_REDO, "↩️").bind("U").bind("u")
 _reg("redo",  "Redo last undone action", Scope.MAIN_TABLE, Category.UNDO_REDO, "🔄").bind("R")
 _reg("reset", "Reset to initial state",  Scope.MAIN_TABLE, Category.UNDO_REDO, "🔁").bind("U", leader="g")
 
@@ -219,7 +219,7 @@ _reg("reset", "Reset to initial state",  Scope.MAIN_TABLE, Category.UNDO_REDO, "
 # Display (MainTable scope)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_reg("view-row-detail",           "Show row details in modal",                                Scope.MAIN_TABLE, Category.DISPLAY, "📋").bind("Enter")
+_reg("view-row-detail",           "Show row details (open member in directory/ZIP listings)", Scope.MAIN_TABLE, Category.DISPLAY, "📋").bind("Enter")
 _reg("view-cell-detail",          "Show current cell details in modal",                       Scope.MAIN_TABLE, Category.DISPLAY, "🔍").bind("Tab")
 _reg("show-frequency",            "Show frequency distribution for current/selected columns", Scope.MAIN_TABLE, Category.DISPLAY, "📊").bind("F")
 _reg("show-histogram",            "Show histogram for current column",                        Scope.MAIN_TABLE, Category.DISPLAY, "📊").bind("=")
