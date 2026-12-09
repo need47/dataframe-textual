@@ -350,7 +350,7 @@ class DataFrameViewer(App):
             n_rows = table.loaded_rows
             n_cols = table.lf.collect_schema().len()
 
-        filename = Path(table.filename).name if table else "No file"
+        filename = "." if table.filename == "." else Path(table.filename).name if table else "No file"
         view_or_main = "View" if table.in_view else "Main"
         context = f"{filename} | {view_or_main} | {n_rows:,} rows x {n_cols:,} cols"
 

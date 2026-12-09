@@ -1325,7 +1325,7 @@ def load_file(
     if fmt:
         delimiter = SUPPORTED_FORMATS.get(fmt)
 
-    filename = (f"stdin.{fmt}" if fmt else "stdin") if isinstance(source, StringIO) else source
+    filename = (f"stdin.{fmt}" if fmt else "stdin") if isinstance(source, StringIO) else source.rstrip("/")
     filepath = Path(filename)
 
     # Archive members are read fully into memory.
