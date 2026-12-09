@@ -758,13 +758,12 @@ def zopen(source: str | Path | StringIO | BytesIO):
     # file-like object
     else:
         filepath = Path(source)
-        is_gzipped = filepath.suffix.lower() == ".gz"
 
-        if is_gzipped:
-            with gzip.open(filepath, "rt") as f:
+        if filepath.suffix.lower() == ".gz":
+            with gzip.open(filepath) as f:
                 yield f
         else:
-            with open(filepath, "r") as f:
+            with open(filepath) as f:
                 yield f
 
 
@@ -836,7 +835,7 @@ def scan_vortex(source: str | list[str], n_rows: int | None = None) -> pl.LazyFr
 
 
 def _sort_listing(frame: pl.LazyFrame) -> pl.LazyFrame:
-    return frame.sort(pl.col("ext") != "/", pl.col("filename").str.to_lowercase(), "filename")
+    return frame.sort(pl.col("ext") != "/", pl.col("filename").str.to_lowercase())
 
 
 def _archive_children[T](entries: dict[str, T], directory: str = "") -> dict[str, T | None]:
@@ -900,7 +899,7 @@ def scan_tar(source: str | Path | IO[bytes], directory: str = "") -> pl.LazyFram
                 content = _read_tar_entry(archive, entries[inner])
                 remaining = "/".join(parts[idx:])
                 if guess_file_format(inner) == "zip":
-                    return scan_zip_directory(content, remaining)
+                    return scan_zip_dir(content, remaining)
                 return scan_tar(content, remaining)
         rows = [
             {
@@ -1001,28 +1000,30 @@ def zip_member_path(archive: str | Path, directory: str, filename: str) -> str:
     return f"{archive}/{member}"
 
 
-def scan_directory(source: str | Path, directory_root: Path | None = None) -> pl.LazyFrame:
+def scan_dir(source: str | Path, directory_root: Path | None = None) -> pl.LazyFrame:
     """List a filesystem directory's immediate children, including hidden entries.
 
-    Paths in the directory column are relative to the initial listing root.
+    Uses cached DirEntry metadata where available. Paths in the directory
+    column are relative to the initial listing root.
     """
     directory = "." if directory_root is None else str(Path(source).absolute().relative_to(directory_root.absolute()))
     rows = []
-    for path in Path(source).iterdir():
-        info = path.stat()
-        rows.append(
-            {
-                "directory": directory,
-                "filename": path.name,
-                "ext": "/" if path.is_dir() else path.suffix.removeprefix("."),
-                "size": info.st_size,
-                "modtime": datetime.fromtimestamp(info.st_mtime),
-            }
-        )
+    with os.scandir(source) as entries:
+        for entry in entries:
+            info = entry.stat()
+            rows.append(
+                {
+                    "directory": directory,
+                    "filename": entry.name,
+                    "ext": "/" if entry.is_dir() else Path(entry.name).suffix.removeprefix("."),
+                    "size": info.st_size,
+                    "modtime": datetime.fromtimestamp(info.st_mtime),
+                }
+            )
     return _sort_listing(pl.DataFrame(rows, schema=DIRECTORY_SCHEMA).lazy())
 
 
-def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.LazyFrame:
+def scan_zip_dir(archive: str | Path | IO[bytes], directory: str) -> pl.LazyFrame:
     """List the immediate children of a directory inside a ZIP archive.
 
     Nested ZIP and TAR paths are supported. Implicit subdirectories are included even
@@ -1046,7 +1047,7 @@ def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.La
                 remaining = "/".join(parts[idx:])
                 if guess_file_format(inner) == "tar":
                     return scan_tar(content, remaining)
-                return scan_zip_directory(content, remaining)
+                return scan_zip_dir(content, remaining)
 
         rows = [
             {
@@ -1137,10 +1138,12 @@ def guess_file_format(filename: str | Path) -> str | None:
         return None
 
     ext = Path(filename).suffix.lower()
-    if ext in (".gz", ".zst"):  # Handle .csv.gz, .tsv.zst, etc.
+    if ext in (".gz", ".zst", ".bz2", ".xz"):  # Handle .csv.gz, .tsv.zst, etc.
         ext = Path(filename).with_suffix("").suffix.lower()
 
     fmt = ext.removeprefix(".")
+    if fmt == "tgz":
+        fmt = "tar"
     return fmt if fmt in SUPPORTED_FORMATS else None
 
 
@@ -1253,7 +1256,7 @@ def load_dataframe(
 
 
 def load_file(
-    source: str | StringIO,
+    source: str | Path | StringIO,
     first_sheet: bool = False,
     prefix_sheet: bool = False,
     delimiter: str | None = None,
@@ -1327,10 +1330,10 @@ def load_file(
 
     # Archive members are read fully into memory.
     in_zip = False
-    directory_lf: pl.LazyFrame | None = None
+    lf_dir: pl.LazyFrame | None = None
     if isinstance(source, (str, Path)) and filepath.is_dir():
         try:
-            directory_lf = scan_directory(filepath, directory_root=directory_root)
+            lf_dir = scan_dir(filepath, directory_root)
         except OSError as e:
             raise LoadError(f"Error reading directory `{filename}`: {e}") from e
     elif isinstance(source, (str, Path)) and not filepath.exists() and (zip_path := split_archive_path(source)):
@@ -1343,9 +1346,9 @@ def load_file(
                     source = read_zip_member(archive, member)
             except (KeyError, IsADirectoryError):
                 if guess_file_format(archive) == "tar":
-                    directory_lf = scan_tar(archive, member)
+                    lf_dir = scan_tar(archive, member)
                 else:
-                    directory_lf = scan_zip_directory(archive, member)
+                    lf_dir = scan_zip_dir(archive, member)
         except KeyError as e:
             raise LoadError(f"Member `{member}` not found in archive `{archive}`") from e
         except (zipfile.BadZipFile, tarfile.TarError, OSError, ValueError) as e:
@@ -1364,8 +1367,8 @@ def load_file(
         new_columns = None
 
     # Load based on file format
-    if directory_lf is not None:
-        lf = directory_lf if n_rows is None else directory_lf.head(n_rows)
+    if lf_dir is not None:
+        lf = lf_dir if n_rows is None else lf_dir.head(n_rows)
         data.append(Source(lf, filename, filepath.name or filepath.resolve().name or str(filepath)))
     elif delimiter:
         lf = pl.scan_csv(
