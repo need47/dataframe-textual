@@ -1119,35 +1119,37 @@ Plot commands open a plot modal. Most plots require numeric data columns; confus
 - Histogram: `#` sets the bin count (default `10`), and `n` toggles normalization of bin counts to proportions.
 - Confusion matrix: `n` toggles between raw counts (default) and normalized percentages.
 
-### 24. Directory & ZIP Browsing
+### 24. Directory & Archive Browsing
 
-List a filesystem directory or ZIP archive:
+List a filesystem directory, ZIP archive, or TAR archive (including `.tar.gz`):
 
 ```bash
 dv .
 dv /path/to/data/
 dv archive.zip
+dv archive.tar.gz
 ```
 
 Each listing shows **only immediate members**, not the entire directory tree. Directories appear first, followed by files; names within each group are sorted alphabetically, ignoring case. Hidden filesystem entries are included.
 
 **Metadata columns:**
 
-| Column            | Filesystem directory or folder inside a ZIP                                       | ZIP archive                                    |
-| ----------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `directory`       | Parent path relative to the opened folder (`.` for immediate members)             | Parent path relative to the archive root (`.`) |
-| `filename`        | Member name                                                                       | Member name                                    |
-| `ext`             | File extension without the dot, `/` for folders, or empty for extensionless files | Same                                           |
-| `size`            | Size in bytes reported by the filesystem or ZIP entry                             | Uncompressed size in bytes                     |
-| `compressed_size` | Not included                                                                      | Compressed size in bytes                       |
-| `modtime`         | Modification timestamp                                                            | Not included; see `date_time`                  |
-| `date_time`       | Not included; see `modtime`                                                       | Modification timestamp stored in the ZIP       |
+| Column            | Filesystem directory or folder inside a ZIP                                       | ZIP archive                              |
+| ----------------- | --------------------------------------------------------------------------------- | ---------------------------------------- |
+| `directory`       | Parent path relative to the initial listing root                                  | Parent path relative to the archive root |
+| `filename`        | Member name                                                                       | Member name                              |
+| `ext`             | File extension without the dot, `/` for folders, or empty for extensionless files | Same                                     |
+| `size`            | Size in bytes reported by the filesystem or ZIP entry                             | Uncompressed size in bytes               |
+| `compressed_size` | Not included                                                                      | Compressed size in bytes                 |
+| `modtime`         | Modification timestamp                                                            | Not included; see `date_time`            |
+| `date_time`       | Not included; see `modtime`                                                       | Modification timestamp stored in the ZIP |
 
 **Navigation:**
 
 - Listings use a **row cursor** by default. Move to a member and press **Enter** to open it in a new tab.
 - Folders open another immediate-member listing, so you can explore one level at a time.
 - ZIP members that are themselves ZIP archives open as navigable listings too.
+- TAR folders and nested ZIP/TAR archives are navigable with **Enter** too. Files are read in memory, not extracted to disk; special TAR members such as symbolic links cannot be opened.
 - Regular files open as data tables, with their format inferred from the extension and TSV used as the default. Loading failures appear in the status bar.
 
 ## Handling Loading Errors

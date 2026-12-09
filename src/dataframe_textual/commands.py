@@ -219,7 +219,7 @@ _reg("reset", "Reset to initial state",  Scope.MAIN_TABLE, Category.UNDO_REDO, "
 # Display (MainTable scope)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_reg("view-row-detail",           "Show row details (open member in directory/ZIP listings)", Scope.MAIN_TABLE, Category.DISPLAY, "📋").bind("Enter")
+_reg("view-row-detail",           "Show row details (open member in directory/archive listings)", Scope.MAIN_TABLE, Category.DISPLAY, "📋").bind("Enter")
 _reg("view-cell-detail",          "Show current cell details in modal",                       Scope.MAIN_TABLE, Category.DISPLAY, "🔍").bind("Tab")
 _reg("show-frequency",            "Show frequency distribution for current/selected columns", Scope.MAIN_TABLE, Category.DISPLAY, "📊").bind("F")
 _reg("show-histogram",            "Show histogram for current column",                        Scope.MAIN_TABLE, Category.DISPLAY, "📊").bind("=")

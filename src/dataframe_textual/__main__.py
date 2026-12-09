@@ -14,7 +14,7 @@ from .common import (
     guess_output_format,
     handle_compute_error,
     load_dataframe,
-    split_zip_path,
+    split_archive_path,
     tentative_expr,
     validate_expr,
     write_file,
@@ -215,7 +215,7 @@ def cli() -> argparse.Namespace:
             continue  # stdin will be handled separately
 
         filepath = Path(filename)
-        if split_zip_path(filepath):
+        if split_archive_path(filepath):
             continue  # member inside a ZIP archive
         elif not filepath.exists():
             print(f"File not found: `{filename}`", file=sys.stderr)

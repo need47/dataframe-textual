@@ -25,7 +25,7 @@ from .common import (
     get_next_item,
     guess_output_format,
     load_file,
-    split_zip_path,
+    split_archive_path,
     validate_expr,
 )
 from .console_panel import ConsolePanel
@@ -847,7 +847,7 @@ class DataFrameViewer(App):
 
         return tabname
 
-    def do_open_file(self, filename: str | Path | None) -> None:
+    def do_open_file(self, filename: str | Path | None, directory_root: Path | None = None) -> None:
         """Open a file or directory listing.
 
         Loads the specified file and creates one or more tabs for it. For Excel files,
@@ -855,6 +855,7 @@ class DataFrameViewer(App):
 
         Args:
             filename: Path to the file to load and add as tab(s).
+            directory_root: Initial filesystem listing root for folder navigation.
         """
         if filename is None:
             return
@@ -862,11 +863,17 @@ class DataFrameViewer(App):
         filepath = Path(filename)
         filename = str(filepath)
 
-        if filepath.exists() or split_zip_path(filepath):
+        if filepath.exists() or split_archive_path(filepath):
             try:
                 n_tab = 0
-                for source in load_file(filename, prefix_sheet=True):
-                    self.add_tab(source.lf, source.filename, source.tabname, after=self.tabbed.active_pane)
+                for source in load_file(filename, prefix_sheet=True, directory_root=directory_root):
+                    self.add_tab(
+                        source.lf,
+                        source.filename,
+                        source.tabname,
+                        after=self.tabbed.active_pane,
+                        directory_root=directory_root if Path(source.filename).is_dir() else None,
+                    )
                     n_tab += 1
                 self.notify(f"Added [$success]{n_tab}[/] tab(s) for [$accent]{filename}[/]", title="Open File")
             except Exception as e:
@@ -881,6 +888,7 @@ class DataFrameViewer(App):
         tabname: str,
         before: TabPane | str | None = None,
         after: TabPane | str | None = None,
+        directory_root: Path | None = None,
     ) -> None:
         """Add new tab for the given DataFrame or LazyFrame.
 
@@ -894,6 +902,7 @@ class DataFrameViewer(App):
             tabname: The display name for the tab.
             before: Optional; If specified, insert the new tab before this tab.
             after: Optional; If specified, insert the new tab after this tab.
+            directory_root: Initial filesystem listing root for folder navigation.
         """
         tabname = self.get_unique_tabname(tabname)
 
@@ -907,7 +916,9 @@ class DataFrameViewer(App):
             tab_idx = pending_tab_idx
             break
 
-        table = DataFrameTable(frame, filename, tabname=tabname, zebra_stripes=True, id=tab_idx)
+        table = DataFrameTable(
+            frame, filename, tabname=tabname, directory_root=directory_root, zebra_stripes=True, id=tab_idx
+        )
         tab = TabPane(tabname, table, id=tab_idx)
         self.tabbed.add_pane(tab, before=before, after=after)
 

@@ -59,10 +59,9 @@ from .common import (
     guess_file_format,
     parse_placeholders,
     round_to_nearest_hundreds,
-    split_zip_path,
+    split_archive_path,
     tentative_expr,
     validate_expr,
-    zip_member_path,
 )
 from .loading_screen import BusyScreen, LoadingScreen
 from .plot_screen import (
@@ -221,7 +220,14 @@ class DataFrameTable(DataTable):
     # Track if dataframe has unsaved changes
     dirty: reactive[bool] = reactive(False)
 
-    def __init__(self, frame: pl.DataFrame | pl.LazyFrame, filename: str = "", tabname: str = "", **kwargs) -> None:
+    def __init__(
+        self,
+        frame: pl.DataFrame | pl.LazyFrame,
+        filename: str = "",
+        tabname: str = "",
+        directory_root: Path | None = None,
+        **kwargs,
+    ) -> None:
         """Initialize the DataFrameTable with a dataframe and manage all state.
 
         Sets up the table widget with display configuration, loads the dataframe, and
@@ -231,6 +237,7 @@ class DataFrameTable(DataTable):
             frame: The Polars DataFrame or LazyFrame to display and edit.
             filename: Optional source filename for the data (used in save operations). Defaults to "".
             tabname: Optional name for the tab displaying this dataframe. Defaults to "".
+            directory_root: Initial filesystem listing root for relative member paths.
             **kwargs: Additional keyword arguments passed to the parent DataTable widget.
         """
         super().__init__(**kwargs)
@@ -248,6 +255,9 @@ class DataFrameTable(DataTable):
         self.dataframe = None  # Original dataframe
         self.filename = filename or "untitled.csv"  # Current filename
         self.tabname = tabname or Path(filename).stem  # Tab name
+        self.directory_root = directory_root
+        if self.directory_root is None and Path(self.filename).is_dir():
+            self.directory_root = Path(self.filename).absolute()
 
         # In view mode, this will hold the full dataframe for operations that require it (e.g. filtering, sorting)
         self.dfull = None
@@ -308,7 +318,7 @@ class DataFrameTable(DataTable):
             self.dataframe = add_rid_column(self.df)
             self.df = self.dataframe
             self.df_done = True
-            if self.is_zip_listing or self.is_directory_listing:
+            if self.is_archive_listing or self.is_directory_listing:
                 self.cursor_type = "row"
             self.setup_table()
             return
@@ -329,7 +339,7 @@ class DataFrameTable(DataTable):
             self.df_done = True
 
         # Populate the table with the initial batch of data
-        if self.is_zip_listing or self.is_directory_listing:
+        if self.is_archive_listing or self.is_directory_listing:
             self.cursor_type = "row"
         self.setup_table()
 
@@ -688,13 +698,13 @@ class DataFrameTable(DataTable):
         return self.dfull is not None
 
     @property
-    def is_zip_listing(self) -> bool:
-        """Whether this table shows the member listing of a ZIP archive."""
+    def is_archive_listing(self) -> bool:
+        """Whether this table shows a ZIP or TAR archive member listing."""
         return (
             self.df is not None
             and (
-                guess_file_format(self.filename) == "zip"
-                or (split_zip_path(self.filename) is not None and {"size", "modtime"} <= set(self.df.columns))
+                guess_file_format(self.filename) in ("zip", "tar")
+                or (split_archive_path(self.filename) is not None and {"size", "modtime"} <= set(self.df.columns))
             )
             and {"directory", "filename", "ext"} <= set(self.df.columns)
         )
@@ -2252,7 +2262,7 @@ class DataFrameTable(DataTable):
         """
         ridx = self.cursor_ridx
 
-        if self.is_zip_listing or self.is_directory_listing:
+        if self.is_archive_listing or self.is_directory_listing:
             self.open_listing_member(ridx)
             return
 
@@ -2260,10 +2270,10 @@ class DataFrameTable(DataTable):
         self.app.push_screen(RowDetailScreen(self, ridx))
 
     def open_listing_member(self, ridx: int | None) -> None:
-        """Open the directory or ZIP member at the given row as a new tab.
+        """Open a directory, ZIP, or TAR member at the given row as a new tab.
 
-        Regular files are loaded with their format guessed from the extension (default TSV);
-        Directories and nested ZIP archives open as navigable listings.
+        Regular files are loaded with their format guessed from the extension (default TSV).
+        Directories and nested ZIP or TAR archives (including .tar.gz) open as navigable listings.
 
         Args:
             ridx: Row index (0-based) of the member in the listing.
@@ -2272,11 +2282,8 @@ class DataFrameTable(DataTable):
             return
 
         row = self.df.row(ridx, named=True)
-        if self.is_directory_listing:
-            member = str(Path(self.filename) / row["directory"] / row["filename"])
-        else:
-            member = zip_member_path(self.filename, row["directory"], row["filename"])
-        self.app.do_open_file(member)
+        member = f"{self.filename.rstrip('/')}/{row['filename']}"
+        self.app.do_open_file(member, directory_root=self.directory_root)
 
     def cmd_view_cell_detail(self) -> None:
         """Open a modal screen to view the selected cell's details."""

@@ -5,13 +5,14 @@ import json
 import os
 import re
 import sys
+import tarfile
 import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, Generator
 
 import polars as pl
 import xlsxwriter
@@ -31,10 +32,11 @@ SUPPORTED_FORMATS = {
     "json": None,
     "vortex": None,
     "zip": None,
+    "tar": None,
 }
 
 # Formats that can be opened (as a listing) but not written to
-READ_ONLY_FORMATS = {"zip"}
+READ_ONLY_FORMATS = {"zip", "tar"}
 
 # Formats that can be written to
 OUTPUT_FORMATS = [fmt for fmt in SUPPORTED_FORMATS if fmt not in READ_ONLY_FORMATS]
@@ -837,15 +839,15 @@ def _sort_listing(frame: pl.LazyFrame) -> pl.LazyFrame:
     return frame.sort(pl.col("ext") != "/", pl.col("filename").str.to_lowercase(), "filename")
 
 
-def _zip_children(zf: zipfile.ZipFile, directory: str = "") -> dict[str, zipfile.ZipInfo | None]:
+def _archive_children[T](entries: dict[str, T], directory: str = "") -> dict[str, T | None]:
     prefix = directory.rstrip("/") + "/" if directory else ""
-    children: dict[str, zipfile.ZipInfo | None] = {}
+    children: dict[str, T | None] = {}
     found = not prefix
-    for info in zf.infolist():
-        if not info.filename.startswith(prefix):
+    for filename, info in entries.items():
+        if not filename.startswith(prefix):
             continue
         found = True
-        relative = info.filename[len(prefix) :]
+        relative = filename[len(prefix) :]
         if not relative:
             continue
         name, separator, remainder = relative.partition("/")
@@ -855,6 +857,90 @@ def _zip_children(zf: zipfile.ZipFile, directory: str = "") -> dict[str, zipfile
     if not found:
         raise KeyError(directory)
     return children
+
+
+def _zip_children(zf: zipfile.ZipFile, directory: str = "") -> dict[str, zipfile.ZipInfo | None]:
+    return _archive_children({info.filename: info for info in zf.infolist()}, directory)
+
+
+def _tar_members(archive: tarfile.TarFile) -> dict[str, tarfile.TarInfo]:
+    entries = {}
+    for info in archive.getmembers():
+        name = info.name
+        while name.startswith("./"):
+            name = name[2:]
+        if name in ("", "."):
+            continue
+        entries[name.rstrip("/") + "/" if info.isdir() else name] = info
+    return entries
+
+
+@contextmanager
+def _open_tar(source: str | Path | IO[bytes]) -> Generator[tarfile.TarFile]:
+    if isinstance(source, (str, Path)):
+        with tarfile.open(source, mode="r:*") as archive:
+            yield archive
+    else:
+        with tarfile.open(fileobj=source, mode="r:*") as archive:
+            yield archive
+
+
+def scan_tar(source: str | Path | IO[bytes], directory: str = "") -> pl.LazyFrame:
+    """List immediate TAR archive or folder members without extracting files.
+
+    Includes directory, filename, ext, size, and modtime. Implicit directories
+    have null size and modtime. Compressed TAR archives such as .tar.gz are supported.
+    """
+    with _open_tar(source) as archive:
+        entries = _tar_members(archive)
+        parts = directory.rstrip("/").split("/")
+        for idx in range(1, len(parts)):
+            inner = "/".join(parts[:idx])
+            if guess_file_format(inner) in READ_ONLY_FORMATS and inner in entries:
+                content = _read_tar_entry(archive, entries[inner])
+                remaining = "/".join(parts[idx:])
+                if guess_file_format(inner) == "zip":
+                    return scan_zip_directory(content, remaining)
+                return scan_tar(content, remaining)
+        rows = [
+            {
+                "directory": directory.rstrip("/") or ".",
+                "filename": Path(name).name,
+                "ext": "/" if name.endswith("/") else Path(name).suffix.removeprefix("."),
+                "size": None if info is None else info.size,
+                "modtime": None if info is None else datetime.fromtimestamp(info.mtime),
+            }
+            for name, info in _archive_children(entries, directory).items()
+        ]
+    return _sort_listing(pl.DataFrame(rows, schema=DIRECTORY_SCHEMA).lazy())
+
+
+def _read_tar_entry(archive: tarfile.TarFile, info: tarfile.TarInfo) -> BytesIO:
+    if info.isdir():
+        raise IsADirectoryError(info.name)
+    if not info.isfile():
+        raise ValueError(f"Unsupported TAR member type: {info.name}")
+    content = archive.extractfile(info)
+    if content is None:
+        raise ValueError(f"Cannot read TAR member: {info.name}")
+    with content:
+        return BytesIO(content.read())
+
+
+def read_tar_member(source: str | Path | IO[bytes], member: str) -> BytesIO:
+    """Read a regular TAR member into memory, supporting nested TAR and ZIP archives."""
+    with _open_tar(source) as archive:
+        entries = _tar_members(archive)
+        parts = member.split("/")
+        for idx in range(1, len(parts)):
+            inner = "/".join(parts[:idx])
+            if guess_file_format(inner) in READ_ONLY_FORMATS and inner in entries:
+                content = _read_tar_entry(archive, entries[inner])
+                remaining = "/".join(parts[idx:])
+                if guess_file_format(inner) == "zip":
+                    return read_zip_member(content, remaining)
+                return read_tar_member(content, remaining)
+        return _read_tar_entry(archive, entries[member])
 
 
 def scan_zip(source: str | Path | IO[bytes]) -> pl.LazyFrame:
@@ -915,17 +1001,18 @@ def zip_member_path(archive: str | Path, directory: str, filename: str) -> str:
     return f"{archive}/{member}"
 
 
-def scan_directory(source: str | Path) -> pl.LazyFrame:
+def scan_directory(source: str | Path, directory_root: Path | None = None) -> pl.LazyFrame:
     """List a filesystem directory's immediate children, including hidden entries.
 
-    Paths in the directory column are relative to the opened directory.
+    Paths in the directory column are relative to the initial listing root.
     """
+    directory = "." if directory_root is None else str(Path(source).absolute().relative_to(directory_root.absolute()))
     rows = []
     for path in Path(source).iterdir():
         info = path.stat()
         rows.append(
             {
-                "directory": ".",
+                "directory": directory,
                 "filename": path.name,
                 "ext": "/" if path.is_dir() else path.suffix.removeprefix("."),
                 "size": info.st_size,
@@ -938,7 +1025,7 @@ def scan_directory(source: str | Path) -> pl.LazyFrame:
 def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.LazyFrame:
     """List the immediate children of a directory inside a ZIP archive.
 
-    Nested ZIP paths are supported. Implicit subdirectories are included even
+    Nested ZIP and TAR paths are supported. Implicit subdirectories are included even
     when the archive has no explicit directory entry; their size and modtime
     are null because those values are not stored in the archive.
 
@@ -954,12 +1041,16 @@ def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.La
         names = set(zf.namelist())
         for idx in range(1, len(parts)):
             inner = "/".join(parts[:idx])
-            if inner.lower().endswith(".zip") and inner in names:
-                return scan_zip_directory(BytesIO(zf.read(inner)), "/".join(parts[idx:]))
+            if guess_file_format(inner) in READ_ONLY_FORMATS and inner in names:
+                content = BytesIO(zf.read(inner))
+                remaining = "/".join(parts[idx:])
+                if guess_file_format(inner) == "tar":
+                    return scan_tar(content, remaining)
+                return scan_zip_directory(content, remaining)
 
         rows = [
             {
-                "directory": ".",
+                "directory": directory.rstrip("/") or ".",
                 "filename": Path(name).name,
                 "ext": "/" if name.endswith("/") else Path(name).suffix.removeprefix("."),
                 "size": None if info is None else info.file_size,
@@ -971,22 +1062,34 @@ def scan_zip_directory(archive: str | Path | IO[bytes], directory: str) -> pl.La
     return _sort_listing(pl.DataFrame(rows, schema=DIRECTORY_SCHEMA).lazy())
 
 
-def split_zip_path(path: str | Path) -> tuple[Path, str] | None:
-    """Split a virtual ``archive.zip/member`` path into the archive and member parts.
+def split_archive_path(path: str | Path) -> tuple[Path, str] | None:
+    """Split an internal ZIP or TAR member path into archive and member parts.
 
-    The archive is the first path prefix that is an existing ``.zip`` file. The
-    member may itself contain nested ``.zip`` segments (see `read_zip_member`).
+    The archive is the first path prefix that is an existing supported archive.
+    The member may itself contain nested archives.
 
     Args:
         path: The virtual path to split.
 
     Returns:
-        A tuple of (archive path, member name), or None if `path` does not address a ZIP member.
+        A tuple of (archive path, member name), or None if `path` does not address an archive member.
+
+    Examples:
+        If `/data/archive.zip` exists as a file:
+
+        split_archive_path("/data/archive.zip/jsonl/group/a.jsonl")
+          -> (Path("/data/archive.zip"), "jsonl/group/a.jsonl")
+
+        split_archive_path("/data/archive.zip/inner.tar.gz/data.csv")
+          -> (Path("/data/archive.zip"), "inner.tar.gz/data.csv")
+
+        split_archive_path("/data/archive.zip")
+          -> None: the path addresses the archive itself, not a member.
     """
     parts = Path(path).parts
     for idx in range(1, len(parts)):
         archive = Path(*parts[:idx])
-        if archive.suffix.lower() == ".zip" and archive.is_file():
+        if guess_file_format(archive) in READ_ONLY_FORMATS and archive.is_file():
             return archive, "/".join(parts[idx:])
     return None
 
@@ -1010,8 +1113,12 @@ def read_zip_member(archive: str | Path | IO[bytes], member: str) -> BytesIO:
         parts = member.split("/")
         for idx in range(1, len(parts)):
             inner = "/".join(parts[:idx])
-            if inner.lower().endswith(".zip") and inner in names:
-                return read_zip_member(BytesIO(zf.read(inner)), "/".join(parts[idx:]))
+            if guess_file_format(inner) in READ_ONLY_FORMATS and inner in names:
+                content = BytesIO(zf.read(inner))
+                remaining = "/".join(parts[idx:])
+                if guess_file_format(inner) == "tar":
+                    return read_tar_member(content, remaining)
+                return read_zip_member(content, remaining)
         if member in names and zf.getinfo(member).is_dir():
             raise IsADirectoryError(member)
         return BytesIO(zf.read(member))
@@ -1164,6 +1271,7 @@ def load_file(
     n_rows: int | None = None,
     use_columns: list[str] | None = None,
     encoding: str = "utf8",
+    directory_root: Path | None = None,
 ) -> list[Source]:
     """Load a single file or a directory's immediate members.
 
@@ -1172,8 +1280,8 @@ def load_file(
 
     A ZIP archive is loaded as a listing of its members (see `scan_zip`). A member of a ZIP
     archive can be loaded by addressing it with a virtual path such as ``archive.zip/dir/file.csv``
-    (see `split_zip_path`); its format is guessed from the member's extension, defaulting to TSV.
-    A directory member opens a listing of its immediate children with paths relative to that directory.
+    (see `split_archive_path`); its format is guessed from the member's extension, defaulting to TSV.
+    A directory member lists immediate children with directory paths relative to the archive root.
     Filesystem directories use the same metadata schema as ZIP directories.
 
     If a ComputeError occurs during schema inference for a column, attempts to recover
@@ -1199,6 +1307,7 @@ def load_file(
         n_rows: Number of rows to read from CSV/TSV files. Defaults to None (read all rows).
         use_columns: List of columns to read from CSV/TSV files. Defaults to None (read all columns).
         encoding: Encoding to use when reading CSV/TSV files. Defaults to "utf8".
+        directory_root: Initial filesystem listing root, preserved during folder navigation.
 
     Returns:
         List of `Source` objects.
@@ -1216,25 +1325,31 @@ def load_file(
     filename = (f"stdin.{fmt}" if fmt else "stdin") if isinstance(source, StringIO) else source
     filepath = Path(filename)
 
-    # A member inside a ZIP archive is read fully into memory
+    # Archive members are read fully into memory.
     in_zip = False
     directory_lf: pl.LazyFrame | None = None
     if isinstance(source, (str, Path)) and filepath.is_dir():
         try:
-            directory_lf = scan_directory(filepath)
+            directory_lf = scan_directory(filepath, directory_root=directory_root)
         except OSError as e:
             raise LoadError(f"Error reading directory `{filename}`: {e}") from e
-    elif isinstance(source, (str, Path)) and not filepath.exists() and (zip_path := split_zip_path(source)):
+    elif isinstance(source, (str, Path)) and not filepath.exists() and (zip_path := split_archive_path(source)):
         archive, member = zip_path
         try:
             try:
-                source = read_zip_member(archive, member)
+                if guess_file_format(archive) == "tar":
+                    source = read_tar_member(archive, member)
+                else:
+                    source = read_zip_member(archive, member)
             except (KeyError, IsADirectoryError):
-                directory_lf = scan_zip_directory(archive, member)
+                if guess_file_format(archive) == "tar":
+                    directory_lf = scan_tar(archive, member)
+                else:
+                    directory_lf = scan_zip_directory(archive, member)
         except KeyError as e:
-            raise LoadError(f"Member `{member}` not found in ZIP file `{archive}`") from e
-        except (zipfile.BadZipFile, OSError) as e:
-            raise LoadError(f"Error reading ZIP file `{archive}`: {e}") from e
+            raise LoadError(f"Member `{member}` not found in archive `{archive}`") from e
+        except (zipfile.BadZipFile, tarfile.TarError, OSError, ValueError) as e:
+            raise LoadError(f"Error reading archive `{archive}`: {e}") from e
         in_zip = True
 
     # check header
@@ -1308,7 +1423,7 @@ def load_file(
         data.append(Source(df.lazy(), filename, filepath.stem))
     elif fmt == "vortex":
         if in_zip:
-            raise LoadError(f"Vortex files inside a ZIP archive are not supported: `{filename}`")
+            raise LoadError(f"Vortex files inside an archive are not supported: `{filename}`")
         lf = scan_vortex(source, n_rows=n_rows)
         data.append(Source(lf, filename, filepath.stem))
     elif fmt == "zip":
@@ -1319,6 +1434,15 @@ def load_file(
         if n_rows is not None:
             lf = lf.head(n_rows)
         data.append(Source(lf, filename, filepath.stem))
+    elif fmt == "tar":
+        try:
+            lf = scan_tar(source)
+        except (tarfile.TarError, OSError) as e:
+            raise LoadError(f"Error reading TAR file `{filename}`: {e}") from e
+        if n_rows is not None:
+            lf = lf.head(n_rows)
+        tabname = Path(filepath.stem).stem if filepath.suffix.lower() in (".gz", ".zst") else filepath.stem
+        data.append(Source(lf, filename, tabname))
     else:
         raise ValueError(f"Unsupported file format: {fmt}. Supported formats are: {', '.join(SUPPORTED_FORMATS)}")
 
