@@ -1150,7 +1150,7 @@ Each listing shows **only immediate members**, not the entire directory tree. Di
 - Folders open another immediate-member listing, so you can explore one level at a time.
 - ZIP members that are themselves ZIP archives open as navigable listings too.
 - TAR folders and nested ZIP/TAR archives are navigable with **Enter** too. Files are read in memory, not extracted to disk; special TAR members such as symbolic links cannot be opened.
-- Regular files open as data tables, with their format inferred from the extension and TSV used as the default. Loading failures appear in the status bar.
+- Regular files open as data tables only when their extension identifies a supported format. Unsupported files and loading failures are reported in the status bar.
 
 ## Handling Loading Errors
 

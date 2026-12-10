@@ -2272,7 +2272,7 @@ class DataFrameTable(DataTable):
     def open_listing_member(self, ridx: int | None) -> None:
         """Open a directory, ZIP, or TAR member at the given row as a new tab.
 
-        Regular files are loaded with their format guessed from the extension (default TSV).
+        Regular files are opened only if their extension identifies a supported format.
         Directories and nested ZIP or TAR archives (including .tar.gz) open as navigable listings.
 
         Args:
@@ -2283,6 +2283,9 @@ class DataFrameTable(DataTable):
 
         row = self.df.row(ridx, named=True)
         member = f"{self.filename.rstrip('/')}/{row['filename']}"
+        if row["ext"] != "/" and guess_file_format(member) is None:
+            self.notify(f"Unsupported format for file: [$warning]{row['filename']}[/]", severity="warning")
+            return
         self.app.do_open_file(member, directory_root=self.directory_root)
 
     def cmd_view_cell_detail(self) -> None:

@@ -22,6 +22,7 @@ from rich.text import Text
 SUPPORTED_FORMATS = {
     "tsv": "\t",
     "tab": "\t",
+    "txt": "\t",
     "csv": ",",
     "psv": "|",
     "ssv": ";",
