@@ -239,7 +239,7 @@ _reg("resize-column",             "Resize current column",                      
 _reg("toggle-freeze",             "Freeze rows and/or columns",                               Scope.MAIN_TABLE, Category.DISPLAY, "📌").bind("!", leader="z")
 _reg("toggle-column-index",       "Toggle column index prefix",                               Scope.MAIN_TABLE, Category.DISPLAY, "🏷️").bind("$")
 _reg("set-row-as-header",         "Mark current row as header",                               Scope.MAIN_TABLE, Category.DISPLAY, "🔖").bind("^", leader="g")
-_reg("toggle-rid",                "Toggle internal row index (RID)",                          Scope.MAIN_TABLE, Category.DISPLAY, "🆔")
+_reg("toggle-rid",                "Toggle internal row index (RID)",                          Scope.MAIN_TABLE, Category.DISPLAY, "🆔").bind("^", leader="z")
 _reg("toggle-thousand-separator", "Toggle thousand separator for current column",             Scope.MAIN_TABLE, Category.DISPLAY, "🔢").bind(",", leader="z")
 _reg("decrease-float-precision",  "Decrease float precision for current column",              Scope.MAIN_TABLE, Category.DISPLAY, "🔢").bind("<")
 _reg("increase-float-precision",  "Increase float precision for current column",              Scope.MAIN_TABLE, Category.DISPLAY, "🔢").bind(">")
