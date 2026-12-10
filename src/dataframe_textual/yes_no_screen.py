@@ -568,6 +568,7 @@ class EditCellScreen(YesNoScreen):
         self.ridx = ridx
         self.col_name = col_name
         self.dtype = df.schema[col_name]
+        self.df = df
 
         # Label
         content = f"[$success]{col_name}[/] ([$accent]{self.dtype}[/])"
@@ -584,10 +585,7 @@ class EditCellScreen(YesNoScreen):
         super().__init__(
             title="Edit Cell",
             label=content,
-            input={
-                "value": self.input_value,
-                "type": DtypeConfig(self.dtype).itype,
-            },
+            input=self.input_value,
             yes="Apply",
             no="Cancel",
             on_yes_callback=self._validate_input,
@@ -613,6 +611,17 @@ class EditCellScreen(YesNoScreen):
         else:
             # Parse and validate based on column dtype
             try:
+                if tentative_expr(new_value_str):
+                    try:
+                        expr = validate_expr(new_value_str, self.df.columns, self.col_name, self.df)
+                        expr_value = self.df.select(expr).item()
+                        new_value_str = NULL if expr_value is None else str(expr_value)
+                    except Exception as e:
+                        self.notify(
+                            f"Invalid expression [$error]{new_value_str}[/]: {e}", title="Edit Cell", severity="error"
+                        )
+                        return None
+
                 if isinstance(self.dtype, pl.List):
                     inner_dtype = self.dtype.inner
                     inner_convert = DtypeConfig(inner_dtype).convert

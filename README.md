@@ -872,6 +872,8 @@ Editing covers cell updates, structural table changes, and quick cleanup.
 - `Ctrl+L`: Convert the current column, or all selected columns that are string type, to lowercase.
 - `zSpace`: Strip leading and trailing whitespaces in the current string column.
 
+**Edit Cell expressions:** Instead of a literal value, enter a Polars expression such as `$_.mean()`, `$price.max()`, or `pl.lit(42)`. `$_` refers to the current column; see [Polars Expressions](#18-polars-expressions) for other references. The expression is evaluated against the current dataframe and must produce exactly one value. For example, `$_.mean()` uses the column mean. The result is converted to the edited column's data type. Invalid expressions or conversions are reported in the dialog.
+
 ### 15. Column & Row Reordering
 
 **Move Columns**: `Shift+←` and `Shift+→`
