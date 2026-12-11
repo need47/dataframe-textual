@@ -977,21 +977,25 @@ class DataFrameTable(DataTable):
 
     def cmd_cursor_left(self) -> None:
         """Move cursor left."""
-        self.action_cursor_left()
+        if self.cursor_type in ("cell", "column"):
+            self.action_cursor_left()
 
     def cmd_cursor_right(self) -> None:
         """Move cursor right."""
-        self.action_cursor_right()
+        if self.cursor_type in ("cell", "column"):
+            self.action_cursor_right()
 
     def cmd_cursor_up(self) -> None:
         """Move cursor up."""
-        self.load_rows_up()
-        self.action_cursor_up()
+        if self.cursor_type in ("cell", "row"):
+            self.load_rows_up()
+            self.action_cursor_up()
 
     def cmd_cursor_down(self) -> None:
         """Move cursor down."""
-        self.load_rows_down()
-        self.action_cursor_down()
+        if self.cursor_type in ("cell", "row"):
+            self.load_rows_down()
+            self.action_cursor_down()
 
     def cmd_scroll_home(self) -> None:
         """Scroll to start column."""
@@ -2101,13 +2105,15 @@ class DataFrameTable(DataTable):
 
     def cmd_page_backward(self) -> None:
         """Move the cursor one page up."""
-        self.load_rows_up()
-        self.action_page_up()
+        if self.cursor_type in ("cell", "row"):
+            self.load_rows_up()
+            self.action_page_up()
 
     def cmd_page_forward(self) -> None:
         """Move the cursor one page down."""
-        self.load_rows_down()
-        self.action_page_down()
+        if self.cursor_type in ("cell", "row"):
+            self.load_rows_down()
+            self.action_page_down()
 
     # History & Undo
     def create_history(self, description: str) -> "History":
