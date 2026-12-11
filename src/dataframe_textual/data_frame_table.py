@@ -37,6 +37,7 @@ from textual.widgets.data_table import (
     Row,
     RowKey,
 )
+from textual.worker import Worker, WorkerState
 
 from .commands import Scope
 from .common import (
@@ -53,6 +54,7 @@ from .common import (
     SUBSCRIPT_DIGITS,
     THOUSAND_SEPARATOR,
     DtypeConfig,
+    LoadError,
     add_rid_column,
     format_row,
     get_next_item,
@@ -226,6 +228,7 @@ class DataFrameTable(DataTable):
         filename: str = "",
         tabname: str = "",
         directory_root: Path | None = None,
+        from_archive_or_directory_listing: bool = False,
         **kwargs,
     ) -> None:
         """Initialize the DataFrameTable with a dataframe and manage all state.
@@ -238,6 +241,7 @@ class DataFrameTable(DataTable):
             filename: Optional source filename for the data (used in save operations). Defaults to "".
             tabname: Optional name for the tab displaying this dataframe. Defaults to "".
             directory_root: Initial filesystem listing root for relative member paths.
+            from_archive_or_directory_listing: Indicates if the tab is being added from an archive or directory listing.
             **kwargs: Additional keyword arguments passed to the parent DataTable widget.
         """
         super().__init__(**kwargs)
@@ -258,6 +262,7 @@ class DataFrameTable(DataTable):
         self.directory_root = directory_root
         if self.directory_root is None and Path(self.filename).is_dir():
             self.directory_root = Path(self.filename).absolute()
+        self.from_archive_or_directory_listing = from_archive_or_directory_listing
 
         # In view mode, this will hold the full dataframe for operations that require it (e.g. filtering, sorting)
         self.dfull = None
@@ -332,7 +337,8 @@ class DataFrameTable(DataTable):
             # self.log(f"loaded {len(self.df)} rows in initial batch")
         except pl.exceptions.ComputeError as e:
             self.log(f"Error loading initial batch: {e}")
-            return self.app.exit(return_code=1, result=str(e))
+            raise LoadError("Error loading initial batch") from e
+            # return self.app.exit(return_code=1, result=str(e))
         except StopIteration:
             self.dataframe = add_rid_column(pl.DataFrame(schema=self.lf.collect_schema()))
             self.df = self.dataframe
@@ -347,7 +353,7 @@ class DataFrameTable(DataTable):
         if not self.df_done:
             self.load_remaining_batches(batch_gen)
 
-    @work(thread=True)
+    @work(thread=True, exit_on_error=False)
     def load_remaining_batches(self, batch_gen) -> None:
         """Background load the rest of the dataframe in batches."""
         batches, offset = [], len(self.df)
@@ -400,7 +406,8 @@ class DataFrameTable(DataTable):
                     )
         except pl.exceptions.ComputeError as e:
             self.log(f"Error loading remaining batch: {e}")
-            return self.app.exit(return_code=1, result=str(e))
+            raise LoadError("Error loading remaining batch") from e
+            # return self.app.exit(return_code=1, result=str(e))
 
         if batches:
             self.dataframe = pl.concat([self.df] + batches, rechunk=True)
@@ -421,6 +428,15 @@ class DataFrameTable(DataTable):
                 severity="information" if fully_loaded else "warning",
             )
         )
+
+    def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
+        """Handle state changes for worker threads, specifically errors in loading remaining batches."""
+        if event.worker.name != "load_remaining_batches" or event.state != WorkerState.ERROR:
+            return
+
+        error = event.worker.error
+        if error is not None:
+            self.app.handle_load_failure(self.filename, error, self.from_archive_or_directory_listing)
 
     def with_full_df(func: Callable) -> Callable:
         """Decorator to ensure the dataframe is fully loaded before executing a method.
@@ -498,7 +514,7 @@ class DataFrameTable(DataTable):
             for notify_args, notify_kwargs in state.pending_notifies:
                 original_notify(*notify_args, **notify_kwargs)
 
-        @work(thread=True)
+        @work(thread=True, exit_on_error=False)
         def _worker(self, state: _BusyState, *args, **kwargs):
             """Execute the wrapped function in a background thread."""
             original_setup_table, original_move_cursor, original_notify = _patch_ui_methods(self, state)
@@ -2286,7 +2302,7 @@ class DataFrameTable(DataTable):
         if row["ext"] != "/" and guess_file_format(member) is None:
             self.notify(f"Unsupported format for file: [$warning]{row['filename']}[/]", severity="warning")
             return
-        self.app.do_open_file(member, directory_root=self.directory_root)
+        self.app.do_open_file(member, directory_root=self.directory_root, from_archive_or_directory_listing=True)
 
     def cmd_view_cell_detail(self) -> None:
         """Open a modal screen to view the selected cell's details."""

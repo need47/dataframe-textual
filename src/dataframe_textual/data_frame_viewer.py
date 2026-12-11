@@ -847,7 +847,12 @@ class DataFrameViewer(App):
 
         return tabname
 
-    def do_open_file(self, filename: str | Path | None, directory_root: Path | None = None) -> None:
+    def do_open_file(
+        self,
+        filename: str | Path | None,
+        directory_root: Path | None = None,
+        from_archive_or_directory_listing: bool = False,
+    ) -> None:
         """Open a file or directory listing.
 
         Loads the specified file and creates one or more tabs for it. For Excel files,
@@ -856,6 +861,7 @@ class DataFrameViewer(App):
         Args:
             filename: Path to the file to load and add as tab(s).
             directory_root: Initial filesystem listing root for folder navigation.
+            from_archive_or_directory_listing: Indicates if the file is being opened from an archive or directory listing.
         """
         if filename is None:
             return
@@ -873,6 +879,7 @@ class DataFrameViewer(App):
                         source.tabname,
                         after=self.tabbed.active_pane,
                         directory_root=directory_root if Path(source.filename).is_dir() else None,
+                        from_archive_or_directory_listing=from_archive_or_directory_listing,
                     )
                     n_tab += 1
                 self.notify(f"Added [$success]{n_tab}[/] tab(s) for [$accent]{filename}[/]", title="Open File")
@@ -889,6 +896,7 @@ class DataFrameViewer(App):
         before: TabPane | str | None = None,
         after: TabPane | str | None = None,
         directory_root: Path | None = None,
+        from_archive_or_directory_listing: bool = False,
     ) -> None:
         """Add new tab for the given DataFrame or LazyFrame.
 
@@ -903,6 +911,7 @@ class DataFrameViewer(App):
             before: Optional; If specified, insert the new tab before this tab.
             after: Optional; If specified, insert the new tab after this tab.
             directory_root: Initial filesystem listing root for folder navigation.
+            from_archive_or_directory_listing: Indicates if the tab is being added from an archive or directory listing.
         """
         tabname = self.get_unique_tabname(tabname)
 
@@ -917,7 +926,13 @@ class DataFrameViewer(App):
             break
 
         table = DataFrameTable(
-            frame, filename, tabname=tabname, directory_root=directory_root, zebra_stripes=True, id=tab_idx
+            frame,
+            filename,
+            tabname=tabname,
+            directory_root=directory_root,
+            zebra_stripes=True,
+            id=tab_idx,
+            from_archive_or_directory_listing=from_archive_or_directory_listing,
         )
         tab = TabPane(tabname, table, id=tab_idx)
         self.tabbed.add_pane(tab, before=before, after=after)
@@ -946,6 +961,16 @@ class DataFrameViewer(App):
         # Activate the new tab
         self.tabbed.active = tab.id
         table.focus()
+
+    def handle_load_failure(
+        self, filename: str, error: BaseException, is_archive_or_directory_listing: bool = False
+    ) -> None:
+        """Handle a load failure for a given file."""
+        err_msg = str(error.__cause__ or error)
+        if not is_archive_or_directory_listing:
+            self.exit(return_code=1, result=err_msg)
+
+        self.notify(f"Failed to load {filename}: {err_msg}", severity="error")
 
     def close_current(self, force=False) -> None:
         """Close current tab or view.
