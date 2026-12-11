@@ -337,8 +337,8 @@ class DataFrameTable(DataTable):
             # self.log(f"loaded {len(self.df)} rows in initial batch")
         except pl.exceptions.ComputeError as e:
             self.log(f"Error loading initial batch: {e}")
-            raise LoadError("Error loading initial batch") from e
-            # return self.app.exit(return_code=1, result=str(e))
+            self.app.handle_load_failure(self.filename, e, self.from_archive_or_directory_listing)
+            return
         except StopIteration:
             self.dataframe = add_rid_column(pl.DataFrame(schema=self.lf.collect_schema()))
             self.df = self.dataframe
@@ -407,7 +407,6 @@ class DataFrameTable(DataTable):
         except pl.exceptions.ComputeError as e:
             self.log(f"Error loading remaining batch: {e}")
             raise LoadError("Error loading remaining batch") from e
-            # return self.app.exit(return_code=1, result=str(e))
 
         if batches:
             self.dataframe = pl.concat([self.df] + batches, rechunk=True)
@@ -2285,7 +2284,11 @@ class DataFrameTable(DataTable):
         # Push the modal screen
         self.app.push_screen(RowDetailScreen(self, ridx))
 
-    def open_listing_member(self, ridx: int | None) -> None:
+    def cmd_open_listing_member(self) -> None:
+        """Open the currently selected listing member as a new tab without inferring the schema and using a utf8-lossy encoding."""
+        self.open_listing_member(self.cursor_ridx, infer_schema=False, encoding="utf8-lossy")
+
+    def open_listing_member(self, ridx: int | None, infer_schema: bool = True, encoding: str = "utf8") -> None:
         """Open a directory, ZIP, or TAR member at the given row as a new tab.
 
         Regular files are opened only if their extension identifies a supported format.
@@ -2293,6 +2296,8 @@ class DataFrameTable(DataTable):
 
         Args:
             ridx: Row index (0-based) of the member in the listing.
+            infer_schema: Whether to infer the schema when opening the file.
+            encoding: Encoding to use when opening the file.
         """
         if ridx is None:
             return
@@ -2302,7 +2307,13 @@ class DataFrameTable(DataTable):
         if row["ext"] != "/" and guess_file_format(member) is None:
             self.notify(f"Unsupported format for file: [$warning]{row['filename']}[/]", severity="warning")
             return
-        self.app.do_open_file(member, directory_root=self.directory_root, from_archive_or_directory_listing=True)
+        self.app.do_open_file(
+            member,
+            directory_root=self.directory_root,
+            from_archive_or_directory_listing=True,
+            infer_schema=infer_schema,
+            encoding=encoding,
+        )
 
     def cmd_view_cell_detail(self) -> None:
         """Open a modal screen to view the selected cell's details."""

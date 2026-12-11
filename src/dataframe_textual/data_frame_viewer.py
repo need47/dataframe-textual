@@ -852,6 +852,7 @@ class DataFrameViewer(App):
         filename: str | Path | None,
         directory_root: Path | None = None,
         from_archive_or_directory_listing: bool = False,
+        **kwargs,
     ) -> None:
         """Open a file or directory listing.
 
@@ -862,6 +863,7 @@ class DataFrameViewer(App):
             filename: Path to the file to load and add as tab(s).
             directory_root: Initial filesystem listing root for folder navigation.
             from_archive_or_directory_listing: Indicates if the file is being opened from an archive or directory listing.
+            **kwargs: Additional keyword arguments to pass to `load_file()`.
         """
         if filename is None:
             return
@@ -872,7 +874,7 @@ class DataFrameViewer(App):
         if filepath.exists() or split_archive_path(filepath):
             try:
                 n_tab = 0
-                for source in load_file(filename, prefix_sheet=True, directory_root=directory_root):
+                for source in load_file(filename, prefix_sheet=True, directory_root=directory_root, **kwargs):
                     self.add_tab(
                         source.lf,
                         source.filename,

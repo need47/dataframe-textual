@@ -357,31 +357,32 @@ Useful examples from current bindings:
 
 #### Display
 
-| Key               | Action                                                         |
-| ----------------- | -------------------------------------------------------------- |
-| `Enter`           | Show details for the current row as two-column key–value pairs |
-| `Tab`             | Show current cell details                                      |
-| `C`               | Show metadata for all columns (name and data type)             |
-| `F`               | Show frequency distribution for current or selected columns    |
-| `I`               | Show statistics for current column                             |
-| `gI`              | Show statistics for all columns                                |
-| `=`               | Show histogram for current column                              |
-| `g=`              | Show histogram for current column with custom bins             |
-| `z=`              | Toggle inline bar chart display for current numeric column     |
-| `-` (minus)       | Hide selected columns or current column                        |
-| `g-` (minus)      | Hide current column and all columns before it                  |
-| `z-` (minus)      | Hide current column and all columns after it                   |
-| `gv`              | Show all hidden columns                                        |
-| `$`               | Toggle 1-based column index prefixes                           |
-| `z!`              | Toggle freeze rows and/or columns                              |
-| `_` (underscore)  | Toggle column full width for current column                    |
-| `g_` (underscore) | Toggle column full width for all string/list columns           |
-| `z_` (underscore) | Resize current column                                          |
-| `z,`              | Toggle thousand separator for current column                   |
-| `<`               | Decrease float precision for current column                    |
-| `>`               | Increase float precision for current column                    |
-| `g^`              | Set current row as the new header row                          |
-| `Shift+Tab`       | Cycle cursor type (cell -> row -> column)                      |
+| Key               | Action                                                                    |
+| ----------------- | ------------------------------------------------------------------------- |
+| `Enter`           | Show row details, or open a directory/archive listing member              |
+| `zEnter`          | Open a listing member without schema inference, using utf8-lossy encoding |
+| `Tab`             | Show current cell details                                                 |
+| `C`               | Show metadata for all columns (name and data type)                        |
+| `F`               | Show frequency distribution for current or selected columns               |
+| `I`               | Show statistics for current column                                        |
+| `gI`              | Show statistics for all columns                                           |
+| `=`               | Show histogram for current column                                         |
+| `g=`              | Show histogram for current column with custom bins                        |
+| `z=`              | Toggle inline bar chart display for current numeric column                |
+| `-` (minus)       | Hide selected columns or current column                                   |
+| `g-` (minus)      | Hide current column and all columns before it                             |
+| `z-` (minus)      | Hide current column and all columns after it                              |
+| `gv`              | Show all hidden columns                                                   |
+| `$`               | Toggle 1-based column index prefixes                                      |
+| `z!`              | Toggle freeze rows and/or columns                                         |
+| `_` (underscore)  | Toggle column full width for current column                               |
+| `g_` (underscore) | Toggle column full width for all string/list columns                      |
+| `z_` (underscore) | Resize current column                                                     |
+| `z,`              | Toggle thousand separator for current column                              |
+| `<`               | Decrease float precision for current column                               |
+| `>`               | Increase float precision for current column                               |
+| `g^`              | Set current row as the new header row                                     |
+| `Shift+Tab`       | Cycle cursor type (cell -> row -> column)                                 |
 
 #### Plotting
 
@@ -664,7 +665,7 @@ This is useful for:
 
 ### 7. Row Detail View
 
-Press `Enter` on any row to open a modal showing all column values for that row.
+Press `Enter` on a data row to open a modal showing all column values for that row. In a directory or archive listing, `Enter` opens the selected member instead.
 Useful for examining wide table where columns don't fit well on screen.
 
 ![Row detail](https://raw.githubusercontent.com/need47/dataframe-textual/refs/heads/main/screenshots/row-detail.png)
@@ -1149,6 +1150,7 @@ Each listing shows **only immediate members**, not the entire directory tree. Di
 **Navigation:**
 
 - Listings use a **row cursor** by default. Move to a member and press **Enter** to open it in a new tab.
+- To retry a CSV/TSV or other delimited file with mixed types or invalid UTF-8, select it and press **`z` then `Enter`**. This disables schema inference (reading columns as strings) and uses `utf8-lossy` encoding, which replaces invalid UTF-8 sequences. These parsing options apply to delimited files, not all supported formats.
 - Folders open another immediate-member listing, so you can explore one level at a time.
 - ZIP members that are themselves ZIP archives open as navigable listings too.
 - TAR folders and nested ZIP/TAR archives are navigable with **Enter** too. Files are read in memory, not extracted to disk; special TAR members such as symbolic links cannot be opened.
@@ -1182,7 +1184,7 @@ Most loading failures come from malformed CSV/TSV input, quoting issues, or mixe
 **Mixed data types in one column**:
 
 - Symptom: errors saying a value could not be parsed as an integer, float, or other inferred type at a specific column
-- Try: `-L` first, then `-I` if the column is genuinely mixed
+- Try: `-L` first, then `-I` if the column is genuinely mixed. For a file selected in a directory or archive listing, use `z` then `Enter` to open it without schema inference.
 
 **No data could be loaded**:
 
