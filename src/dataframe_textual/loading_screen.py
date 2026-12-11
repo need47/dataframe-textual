@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar
 
-from textual.app import ComposeResult
+from textual.app import ComposeResult, ScreenStackError
 from textual.screen import ModalScreen
 from textual.widgets import LoadingIndicator
 
@@ -53,7 +53,10 @@ class LoadingScreen(ModalScreen):
         """Check the loading progress of the dataframe."""
         if self.dftable.df_done:
             # fully loaded, dismiss the screen
-            self.dismiss()
+            try:
+                self.dismiss()
+            except ScreenStackError:
+                pass
 
             if self.callback:
                 self.callback()
