@@ -36,6 +36,13 @@ SUPPORTED_FORMATS = {
     "tar": None,
 }
 
+DELIMITER_TO_FORMAT = {
+    "\t": "tsv",
+    ",": "csv",
+    "|": "psv",
+    ";": "ssv",
+}
+
 # Formats that can be opened (as a listing) but not written to
 READ_ONLY_FORMATS = {"zip", "tar"}
 
@@ -262,11 +269,13 @@ class Source:
         lf: The LazyFrame.
         filename: The name of the source file.
         tabname: The name of the tab to display.
+        fmt: The format of the source file (e.g., "csv", "tsv").
     """
 
     lf: pl.LazyFrame
     filename: str
     tabname: str
+    fmt: str | None = None
 
 
 class LoadError(Exception):
@@ -1126,7 +1135,7 @@ def read_zip_member(archive: str | Path | IO[bytes], member: str) -> BytesIO:
         return BytesIO(zf.read(member))
 
 
-def guess_file_format(filename: str | Path) -> str | None:
+def guess_file_format(filename: str | Path, delimiter: str | None = None) -> str | None:
     """Guess the file format based on the filename extension.
 
     Args:
@@ -1135,17 +1144,23 @@ def guess_file_format(filename: str | Path) -> str | None:
     Returns:
         The guessed file format as a string (e.g., 'csv', 'excel', etc.) or None if the format cannot be determined or is not supported.
     """
-    if not isinstance(filename, (str, Path)):
-        return None
 
-    ext = Path(filename).suffix.lower()
-    if ext in (".gz", ".zst", ".bz2", ".xz"):  # Handle .csv.gz, .tsv.zst, etc.
-        ext = Path(filename).with_suffix("").suffix.lower()
+    # If a delimiter is provided, use it to determine the file format.
+    if delimiter:
+        return DELIMITER_TO_FORMAT.get(delimiter, None)
 
-    fmt = ext.removeprefix(".")
-    if fmt == "tgz":
-        fmt = "tar"
-    return fmt if fmt in SUPPORTED_FORMATS else None
+    # Otherwise, guess format based on file extension
+    else:
+        if not isinstance(filename, (str, Path)):
+            return None
+        ext = Path(filename).suffix.lower()
+        if ext in (".gz", ".zst", ".bz2", ".xz"):  # Handle .csv.gz, .tsv.zst, etc.
+            ext = Path(filename).with_suffix("").suffix.lower()
+
+        fmt = ext.removeprefix(".")
+        if fmt == "tgz":
+            fmt = "tar"
+        return fmt if fmt in SUPPORTED_FORMATS else None
 
 
 def load_dataframe(
@@ -1322,7 +1337,7 @@ def load_file(
     """
     data: list[Source] = []
 
-    fmt = format or (None if delimiter else guess_file_format(source) or "tsv")
+    fmt = format or guess_file_format(source, delimiter) or "tsv"
     if fmt:
         delimiter = SUPPORTED_FORMATS.get(fmt)
 
@@ -1370,7 +1385,7 @@ def load_file(
     # Load based on file format
     if lf_dir is not None:
         lf = lf_dir if n_rows is None else lf_dir.head(n_rows)
-        data.append(Source(lf, filename, filepath.name or filepath.resolve().name or str(filepath)))
+        data.append(Source(lf, filename, filepath.name or filepath.resolve().name or str(filepath), fmt=fmt))
     elif delimiter:
         lf = pl.scan_csv(
             source,
@@ -1389,7 +1404,7 @@ def load_file(
             new_columns=new_columns,
             encoding=encoding,
         )
-        data.append(Source(lf, filename, filepath.stem))
+        data.append(Source(lf, filename, filepath.stem, fmt=fmt))
     elif fmt == "xlsx":
         if first_sheet:
             # Read only the first sheet for multiple files
@@ -1399,7 +1414,7 @@ def load_file(
                 raise LoadError(f"Error reading Excel file `{filename}`: {e}") from e
             if n_rows is not None:
                 df = df.head(n_rows)
-            data.append(Source(df.lazy(), filename, filepath.stem))
+            data.append(Source(df.lazy(), filename, filepath.stem, fmt=fmt))
         else:
             # For single file, expand all sheets
             try:
@@ -1410,13 +1425,13 @@ def load_file(
                 if n_rows is not None:
                     df = df.head(n_rows)
                 tabname = f"{filepath.stem}_{sheet_name}" if prefix_sheet else sheet_name
-                data.append(Source(df.lazy(), filename, tabname))
+                data.append(Source(df.lazy(), filename, tabname, fmt=fmt))
     elif fmt == "parquet":
         lf = pl.scan_parquet(source, n_rows=n_rows)
-        data.append(Source(lf, filename, filepath.stem))
+        data.append(Source(lf, filename, filepath.stem, fmt=fmt))
     elif fmt in ("jsonl", "ndjson"):
         lf = scan_ndjson(source, n_rows=n_rows, infer_schema_length=infer_schema_length, ignore_errors=ignore_errors)
-        data.append(Source(lf, filename, filepath.stem))
+        data.append(Source(lf, filename, filepath.stem, fmt=fmt))
     elif fmt == "json":
         try:
             df = pl.read_json(source)
@@ -1424,12 +1439,12 @@ def load_file(
             raise LoadError(f"Error reading JSON file `{filename}`: {e}") from e
         if n_rows is not None:
             df = df.head(n_rows)
-        data.append(Source(df.lazy(), filename, filepath.stem))
+        data.append(Source(df.lazy(), filename, filepath.stem, fmt=fmt))
     elif fmt == "vortex":
         if in_zip:
             raise LoadError(f"Vortex files inside an archive are not supported: `{filename}`")
         lf = scan_vortex(source, n_rows=n_rows)
-        data.append(Source(lf, filename, filepath.stem))
+        data.append(Source(lf, filename, filepath.stem, fmt=fmt))
     elif fmt == "zip":
         try:
             lf = scan_zip(source)
@@ -1437,7 +1452,7 @@ def load_file(
             raise LoadError(f"Error reading ZIP file `{filename}`: {e}") from e
         if n_rows is not None:
             lf = lf.head(n_rows)
-        data.append(Source(lf, filename, filepath.stem))
+        data.append(Source(lf, filename, filepath.stem, fmt=fmt))
     elif fmt == "tar":
         try:
             lf = scan_tar(source)
@@ -1446,7 +1461,7 @@ def load_file(
         if n_rows is not None:
             lf = lf.head(n_rows)
         tabname = Path(filepath.stem).stem if filepath.suffix.lower() in (".gz", ".zst") else filepath.stem
-        data.append(Source(lf, filename, tabname))
+        data.append(Source(lf, filename, tabname, fmt=fmt))
     else:
         raise ValueError(f"Unsupported file format: {fmt}. Supported formats are: {', '.join(SUPPORTED_FORMATS)}")
 
@@ -1467,9 +1482,9 @@ def load_file(
                 except ValueError as ve:
                     raise LoadError(str(ve)) from ve
 
-                ds.append(Source(lf.select(ok_columns), src.filename, src.tabname))
+                ds.append(Source(lf.select(ok_columns), src.filename, src.tabname, fmt=fmt))
             else:
-                ds.append(Source(lf, src.filename, src.tabname))
+                ds.append(Source(lf, src.filename, src.tabname, fmt=fmt))
 
         data = ds
     except LoadError:
@@ -1496,22 +1511,28 @@ def guess_output_format(filename: str | Path) -> str | None:
 
 
 def write_file(sources: list[Source], filename: str) -> None:
+    # Fallback to the format of the first source if output format is not guessable
     if not (fmt := guess_output_format(filename)):
+        fmt = sources[0].fmt
         print(
-            f"Unsupported output file format `{fmt}` for `{filename}`. Supported formats: {', '.join(OUTPUT_FORMATS)}",
+            f"Could not guess output format for file `{filename}`. Falling back to the first source's format: {fmt}",
             file=sys.stderr,
         )
-        sys.exit(1)
 
     if len(sources) > 1 and fmt != "xlsx":
         print("Only Excel format (.xlsx) support multiple tabs", file=sys.stderr)
         sys.exit(1)
 
-    # Get rid of the RID column
+    # Drop the internal RID column
     for source in sources:
         source.lf = source.lf.select(pl.exclude(RID))
 
+    # Determine the compression method based on the filename extension
     compression = "gzip" if filename.endswith(".gz") else "zstd" if filename.endswith(".zst") else "uncompressed"
+
+    # If the filename is "-", write to standard output
+    if filename == "-":
+        filename = sys.stdout.buffer
 
     try:
         if sep := SUPPORTED_FORMATS.get(fmt):
@@ -1535,7 +1556,8 @@ def write_file(sources: list[Source], filename: str) -> None:
                         worksheet = wb.add_worksheet(source.tabname)
                         source.lf.collect().write_excel(workbook=wb, worksheet=worksheet)
         else:
-            pass
+            print(f"Unsupported output format: {fmt}", file=sys.stderr)
+            sys.exit(1)
     except Exception as e:
         print(f"Error writing to output file: {e}", file=sys.stderr)
         sys.exit(1)

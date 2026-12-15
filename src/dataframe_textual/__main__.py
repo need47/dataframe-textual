@@ -9,9 +9,7 @@ from textual.theme import BUILTIN_THEMES
 
 from . import __version__
 from .common import (
-    OUTPUT_FORMATS,
     SUPPORTED_FORMATS,
-    guess_output_format,
     handle_compute_error,
     load_dataframe,
     split_archive_path,
@@ -185,7 +183,9 @@ def cli() -> argparse.Namespace:
     parser.add_argument(
         "-o",
         "--output",
-        help="Output file (optionally modified) with specified format, which is inferred from file extension (e.g., .csv, .xlsx)",
+        nargs="?",
+        const="-",
+        help="Output file (optionally modified) with specified format, which is inferred from file extension (e.g., .csv, .xlsx). If the format cannot be inferred, falls back to the format of the input file. When used without value (or with -), writes to stdout",
     )
 
     args = parser.parse_args()
@@ -332,13 +332,6 @@ def validate_args(args: argparse.Namespace) -> None:
 
     if args.delimiter and args.format:
         print("Cannot specify both delimiter and format.", file=sys.stderr)
-        sys.exit(1)
-
-    if args.output and not guess_output_format(args.output):
-        print(
-            f"Unsupported output file format for `{args.output}`. Supported formats: {', '.join(OUTPUT_FORMATS)}",
-            file=sys.stderr,
-        )
         sys.exit(1)
 
     if args.expr and not tentative_expr(args.expr):

@@ -103,13 +103,13 @@ dv *.parquet --all-in-one
 
 ```
 usage: dv [-h] [-V] [-d DELIMITER] [-f FORMAT] [-F [FIELDS ...]] [-H [HEADER ...]] [-L [N]] [-I] [-T] [-E] [-C [C]] [-Q [C]] [-K N] [-A N] [-M [N]] [-N NULL [NULL ...]]
-          [--encoding ENCODING] [--theme [THEME]] [--all-in-one] [--expr EXPR] [--sql SQL] [-o OUTPUT]
+          [--encoding {utf8,utf8-lossy}] [--shape] [--theme [THEME]] [--all-in-one] [--expr EXPR] [--sql SQL] [-o [OUTPUT]]
           [files ...]
 
 TUI viewer/editor for tabular data (e.g., CSV/Excel)
 
 positional arguments:
-  files                 Files to view (or read from stdin)
+  files                 Files or directories to view (or read from stdin)
 
 options:
   -h, --help            show this help message and exit
@@ -147,7 +147,9 @@ options:
   --all-in-one, --one   Read all files (must be of same format and same structure) into one single table
   --expr EXPR           Specify a Polars expression to filter data (e.g., $age > 30)
   --sql SQL             Specify a SQL query to execute on the input file (e.g., to select and filter data)
-  -o, --output OUTPUT   Output file (optionally modified) with specified format, which is inferred from file extension (e.g., .csv, .xlsx)
+  -o, --output [OUTPUT]
+                        Output file (optionally modified) with specified format, which is inferred from file extension (e.g., .csv, .xlsx). If the format cannot be
+                        inferred, falls back to the format of the input file. When used without value (or with -), writes to stdout
 ```
 
 ### CLI Examples
