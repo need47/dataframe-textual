@@ -647,6 +647,8 @@ Press `C` to open a modal displaying details for all columns:
 - Press `K` or `Shift+↑` to move the selected column left (and move the metadata row up)
 - Press `e` to rename, resize, or cast the selected column
 - Press `d` to delete the selected column from the main table
+- Press `s` to toggle the selection of a column
+- Press `"` to collect the selected column(s) from the main table to a new tab
 
 ### 6. Column Statistics
 

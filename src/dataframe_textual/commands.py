@@ -329,7 +329,7 @@ _reg("filter-rows-expr",    "Filter rows with expression",                      
 _reg("filter-rows-nonnull", "Filter rows with non-null values in current column", Scope.MAIN_TABLE, Category.FILTER_COLLECT, "⏬").bind(".")
 _reg("filter-rows-null",    "Filter rows with null values in current column",     Scope.MAIN_TABLE, Category.FILTER_COLLECT, "⏬").bind(".", leader="z")
 _reg("filter-rows-value",   "Filter rows by column value",                        Scope.MAIN_TABLE, Category.FILTER_COLLECT, "⏬").bind("f")
-_reg("collect-rows",        "Collect rows to a new tab",                          Scope.MAIN_TABLE, Category.FILTER_COLLECT, "📤").bind("\"")
+_reg("collect-rows",        "Collect rows to a new tab",                          Scope.MAIN_TABLE, Category.FILTER_COLLECT, "📤").bind('"')
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Sorting (MainTable scope)
@@ -399,7 +399,7 @@ _reg("table-save",                      "Save modal table to file",      Scope.T
 # ═══════════════════════════════════════════════════════════════════════════════
 
 _reg("row-detail-filter-value",     "Filter main table by selected row-detail value",  Scope.ROW_DETAIL_SCREEN, Category.FILTER_COLLECT, "⏬").bind("v")
-_reg("row-detail-collect-value",    "Collect selected row-detail value to a new tab",  Scope.ROW_DETAIL_SCREEN, Category.FILTER_COLLECT, "📤").bind("\"")
+_reg("row-detail-collect-value",    "Collect selected row-detail value to a new tab",  Scope.ROW_DETAIL_SCREEN, Category.FILTER_COLLECT, "📤").bind('"')
 _reg("row-detail-previous-row",     "Show previous row in row detail",                 Scope.ROW_DETAIL_SCREEN, Category.NAVIGATION,     "⬆️").bind("{")
 _reg("row-detail-next-row",         "Show next row in row detail",                     Scope.ROW_DETAIL_SCREEN, Category.NAVIGATION,     "⬇️").bind("}")
 _reg("row-detail-show-frequency",   "Show frequency for selected row-detail value",    Scope.ROW_DETAIL_SCREEN, Category.DISPLAY,        "📊").bind("F")
@@ -411,21 +411,22 @@ _reg("row-detail-drill-down",       "Drill into selected row-detail value",     
 # ═══════════════════════════════════════════════════════════════════════════════
 
 _reg("frequency-filter-value",      "Filter main table by selected frequency value", Scope.FREQUENCY_SCREEN, Category.FILTER_COLLECT, "⏬").bind("v")
-_reg("frequency-collect-value",     "Collect selected frequency value to a new tab", Scope.FREQUENCY_SCREEN, Category.FILTER_COLLECT, "📤").bind("\"")
+_reg("frequency-collect-value",     "Collect selected frequency value to a new tab", Scope.FREQUENCY_SCREEN, Category.FILTER_COLLECT, "📤").bind('"')
 _reg("frequency-toggle-selection",  "Select or deselect current frequency row",      Scope.FREQUENCY_SCREEN, Category.SELECTION,      "✅").bind("s")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Meta Column Screen
 # ═══════════════════════════════════════════════════════════════════════════════
 
-_reg("meta-column-jump",             "Jump to selected column in main table",   Scope.META_COLUMN_SCREEN, Category.NAVIGATION, "🎯").bind("Enter")
-_reg("meta-column-show-frequency",   "Show frequency for selected column",      Scope.META_COLUMN_SCREEN, Category.DISPLAY,    "📊").bind("F")
-_reg("meta-column-show-statistics",  "Show statistics for selected column",     Scope.META_COLUMN_SCREEN, Category.DISPLAY,    "📈").bind("I")
-_reg("meta-column-move-right",       "Move selected column right",              Scope.META_COLUMN_SCREEN, Category.REORDER,    "➡️").bind("J").bind("Shift+Down")
-_reg("meta-column-move-left",        "Move selected column left",               Scope.META_COLUMN_SCREEN, Category.REORDER,    "⬅️").bind("K").bind("Shift+Up")
-_reg("meta-column-edit",             "Rename, resize, or cast selected column", Scope.META_COLUMN_SCREEN, Category.EDITING,    "✏️").bind("e")
-_reg("meta-column-delete",           "Delete selected column",                  Scope.META_COLUMN_SCREEN, Category.EDITING,    "🗑️").bind("d")
-_reg("meta-column-toggle-selection", "Select or deselect current column",       Scope.META_COLUMN_SCREEN, Category.SELECTION,  "✅").bind("s")
+_reg("meta-column-jump",             "Jump to selected column in main table",   Scope.META_COLUMN_SCREEN, Category.NAVIGATION,     "🎯").bind("Enter")
+_reg("meta-column-show-frequency",   "Show frequency for selected column",      Scope.META_COLUMN_SCREEN, Category.DISPLAY,        "📊").bind("F")
+_reg("meta-column-show-statistics",  "Show statistics for selected column",     Scope.META_COLUMN_SCREEN, Category.DISPLAY,        "📈").bind("I")
+_reg("meta-column-move-right",       "Move selected column right",              Scope.META_COLUMN_SCREEN, Category.REORDER,        "➡️").bind("J").bind("Shift+Down")
+_reg("meta-column-move-left",        "Move selected column left",               Scope.META_COLUMN_SCREEN, Category.REORDER,        "⬅️").bind("K").bind("Shift+Up")
+_reg("meta-column-edit",             "Rename, resize, or cast selected column", Scope.META_COLUMN_SCREEN, Category.EDITING,        "✏️").bind("e")
+_reg("meta-column-delete",           "Delete selected column",                  Scope.META_COLUMN_SCREEN, Category.EDITING,        "🗑️").bind("d")
+_reg("meta-column-toggle-selection", "Select or deselect current column",       Scope.META_COLUMN_SCREEN, Category.SELECTION,      "✅").bind("s")
+_reg("meta-column-collect",          "Collect selected column(s) to a new tab", Scope.META_COLUMN_SCREEN, Category.FILTER_COLLECT, "📤").bind('"')
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Cell Detail Screen

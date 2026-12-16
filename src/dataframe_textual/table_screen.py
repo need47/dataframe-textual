@@ -440,7 +440,7 @@ class TableScreen(TableModalScreen):
 
         # Action collect
         if action == "collect":
-            self.dftable.cmd_collect_rows(col_name=col_name, term=values, all_cols=True)
+            self.dftable.cmd_collect_rows(col_name=col_name, term=values)
 
         # Action filter
         else:
@@ -1075,7 +1075,7 @@ class FrequencyScreen(TableScreen):
             self.app.pop_screen()
 
         if action == "collect":
-            self.dftable.cmd_collect_rows(col_name=col_name, term=expr, all_cols=True)
+            self.dftable.cmd_collect_rows(col_name=col_name, term=expr)
         else:
             self.dftable.cmd_filter_rows(
                 {
@@ -1287,6 +1287,13 @@ class MetaColumnScreen(TableScreen):
 
         self.build_table()
         self.table.move_cursor(row=row_idx)
+
+    def cmd_meta_column_collect(self) -> None:
+        """Collect the selected column(s) to a new tab."""
+        row_idx = self.table.cursor_row
+        col_name = self.dftable.df.columns[row_idx]
+        self.dftable.cmd_collect_rows(cols=[col_name])
+        self.app.pop_screen()
 
     def on_screen_resume(self) -> None:
         """Rebuild metadata after returning from stacked screens (e.g., rename dialog)."""

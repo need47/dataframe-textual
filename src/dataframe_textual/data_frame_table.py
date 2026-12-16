@@ -5722,7 +5722,7 @@ class DataFrameTable(DataTable):
 
     @with_full_df
     def cmd_collect_rows(
-        self, col_name: str | None = None, term: Any | list[Any] = None, all_cols: bool = False
+        self, col_name: str | None = None, term: Any | list[Any] = None, cols: list[str] | None = None
     ) -> None:
         """Collect rows/columns to a new tab.
 
@@ -5731,7 +5731,7 @@ class DataFrameTable(DataTable):
         """
         if self.selected_rows and term is None:
             filter_expr = pl.col(RID).is_in(self.selected_rows)
-        elif self.selected_columns and term is None:
+        elif (self.selected_columns or cols) and term is None:
             filter_expr = pl.lit(True)  # No row filter, just select columns later
         else:  # Search cursor value in current column
             col_name = self.cursor_col_name if col_name is None else col_name
@@ -5753,9 +5753,10 @@ class DataFrameTable(DataTable):
         # Apply filter to dataframe with row indices
         lf_filtered = self.df.lazy().filter(filter_expr)
 
-        # Apply selected columns in selection order and keep the internal row ID.
-        if self.selected_columns and not all_cols:
-            selected = [col for col in self.selected_columns if col in self.df.columns]
+        # Apply selected columns in selection order and keep the internal RID.
+        use_cols = list(self.selected_columns) or cols
+        if use_cols:
+            selected = [col for col in use_cols if col in self.df.columns]
             if RID in self.df.columns and RID not in selected:
                 selected.append(RID)
             lf_filtered = lf_filtered.select(selected)
