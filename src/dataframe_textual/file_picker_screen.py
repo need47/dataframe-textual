@@ -12,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Select
 from textual.widgets.option_list import Option
 
-from .common import OUTPUT_FORMATS, guess_file_format, guess_output_format
+from .common import guess_file_format
 
 
 class FilePickerScreen(ModalScreen):
@@ -541,6 +541,7 @@ class OpenFileScreen(FilePickerScreen):
             self.dismiss(filepath)
         else:
             self.notify(f"File not found: [$error]{filepath}[/]", title="Open File", severity="error")
+            self.dismiss()
 
 
 class SaveFileScreen(FilePickerScreen):
@@ -572,15 +573,8 @@ class SaveFileScreen(FilePickerScreen):
         if not filepath.is_absolute():
             filepath = self.dirname / filepath
 
-        if not guess_output_format(filepath):
-            self.notify(
-                f"Error guessing file format based on extension `[$error]{filepath.suffix}[/]`. Supported formats are: {', '.join(OUTPUT_FORMATS)}",
-                title="Save File",
-                severity="error",
-            )
-            return
-
         if filepath.parent.exists() and filepath.parent.is_dir():
             self.dismiss(filepath)
         else:
             self.notify(f"Directory not found: [$error]{filepath.parent}[/]", title="Save File", severity="error")
+            self.dismiss()

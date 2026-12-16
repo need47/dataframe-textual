@@ -19,7 +19,6 @@ from .common import (
     MODIFIER_KEYS,
     OUTPUT_FORMATS,
     RID,
-    SUPPORTED_FORMATS,
     THOUSAND_SEPARATOR,
     Source,
     get_next_item,
@@ -231,7 +230,7 @@ class DataFrameViewer(App):
                 seen_names.add(tabname)
 
                 try:
-                    table = DataFrameTable(lf, filename, tabname=tabname, id=tab_id, zebra_stripes=True)
+                    table = DataFrameTable(lf, filename, tabname=tabname, id=tab_id, zebra_stripes=True, fmt=source.fmt)
                     tab = TabPane(tabname, table, id=tab_id)
                     self.tabs[tab] = table
                     yield tab
@@ -1320,11 +1319,17 @@ class DataFrameViewer(App):
         filename = str(Path(filepath))
         if not (fmt := guess_output_format(filename)):
             self.notify(
-                f"Unsupported file format [$warning]{fmt}[/] for [$accent]{filename}[/]. Supported formats are: {', '.join(OUTPUT_FORMATS)}",
+                f"Cannot guess file format for [$accent]{filename}[/]. Falling back to source format.",
                 title="Save File",
                 severity="warning",
             )
-            return
+            if not (fmt := table.fmt):
+                self.notify(
+                    f"Unsupported output format for file [$accent]{filename}[/]. Supported formats are: {', '.join(OUTPUT_FORMATS.keys())}",
+                    title="Save File",
+                    severity="error",
+                )
+                return
 
         if use_df is not None:
             lf = use_df.lazy()
@@ -1335,7 +1340,7 @@ class DataFrameViewer(App):
         compression = "gzip" if filename.endswith(".gz") else "zstd" if filename.endswith(".zst") else "uncompressed"
 
         try:
-            if sep := SUPPORTED_FORMATS.get(fmt):
+            if sep := OUTPUT_FORMATS.get(fmt):
                 df.write_csv(filename, separator=sep, compression=compression)
             elif fmt == "parquet":
                 df.write_parquet(filename)

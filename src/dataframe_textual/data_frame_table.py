@@ -229,6 +229,7 @@ class DataFrameTable(DataTable):
         tabname: str = "",
         directory_root: Path | None = None,
         from_archive_or_directory_listing: bool = False,
+        fmt: str | None = None,
         **kwargs,
     ) -> None:
         """Initialize the DataFrameTable with a dataframe and manage all state.
@@ -238,10 +239,11 @@ class DataFrameTable(DataTable):
 
         Args:
             frame: The Polars DataFrame or LazyFrame to display and edit.
-            filename: Optional source filename for the data (used in save operations). Defaults to "".
+            filename: Optional source filename for the input data. Defaults to "".
             tabname: Optional name for the tab displaying this dataframe. Defaults to "".
             directory_root: Initial filesystem listing root for relative member paths.
             from_archive_or_directory_listing: Indicates if the tab is being added from an archive or directory listing.
+            fmt: Optional file format for the input data. If not provided, it will be guessed from the filename.
             **kwargs: Additional keyword arguments passed to the parent DataTable widget.
         """
         super().__init__(**kwargs)
@@ -263,6 +265,7 @@ class DataFrameTable(DataTable):
         if self.directory_root is None and Path(self.filename).is_dir():
             self.directory_root = Path(self.filename).absolute()
         self.from_archive_or_directory_listing = from_archive_or_directory_listing
+        self.fmt = fmt or guess_file_format(filename)
 
         # In view mode, this will hold the full dataframe for operations that require it (e.g. filtering, sorting)
         self.dfull = None
