@@ -47,7 +47,7 @@ DELIMITER_TO_FORMAT = {
 READ_ONLY_FORMATS = {"zip", "tar"}
 
 # Formats that can be written to
-OUTPUT_FORMATS = [fmt for fmt in SUPPORTED_FORMATS if fmt not in READ_ONLY_FORMATS]
+OUTPUT_FORMATS = {fmt: delim for fmt, delim in SUPPORTED_FORMATS.items() if fmt not in READ_ONLY_FORMATS}
 
 DIRECTORY_SCHEMA = {
     "directory": pl.String,
